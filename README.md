@@ -28,7 +28,7 @@ Use **Refresh Twitch permissions** if you previously connected without moderatio
 ## Overlay and OBS
 
 - In **Overlay**, enable the always-on-top desktop window and use **Set overlay position** to move, resize, and pin it. You can limit visibility to times when the channel is live.
-- In **OBS**, start the local server and add `http://127.0.0.1:17891/chat` as a Browser Source on the same computer. The browser preview opens the same page with the live chat.
+- In **OBS**, start the local server and add `http://127.0.0.1:17891/chat` as a Browser Source on the same computer. **Copy link** adds an identifier after `#`, keeping the server page address unchanged. Appearance and messages update automatically; you do not need to replace the URL after changing settings or restarting the app. Previously copied links containing `?` still work. The browser preview opens the same page with the live chat.
 - Configure font, colors, opacity, corner radius, message limit, expiration, and chat direction separately for each view. OBS also supports an image or a looping muted video as its background.
 - The OBS source uses three.js and requires WebGL 2. Add entrance, exit, and movement effects to animate the chat, or add chromatic aberration, glitch, and scanlines under **Post-processing**.
 

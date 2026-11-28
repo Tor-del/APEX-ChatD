@@ -731,7 +731,7 @@ public partial class MainWindow : Window
         obsBackgroundName.ToolTip = path;
         clearObsBackground.IsEnabled = path is not null;
     }
-    private static string NewObsLink() => $"{ObsServer.Url}?{Guid.NewGuid():N}";
+    private static string NewObsLink() => $"{ObsServer.Url}#{Guid.NewGuid():N}";
 
     private void CopyObsClicked(object sender, RoutedEventArgs e)
     {
