@@ -290,15 +290,18 @@ public partial class MainWindow : Window
         }
         catch (TwitchSignInRequiredException ex)
         {
+            TwitchDiagnostics.Failure("sign-in-required", ex);
             TwitchStatus.Text = ex.Message;
             NotifyTwitch(ex.Message);
         }
         catch (OperationCanceledException)
         {
+            TwitchDiagnostics.Write(cancellation.IsCancellationRequested ? "monitor-cancelled" : "sign-in-timeout");
             TwitchStatus.Text = cancellation.IsCancellationRequested ? Ui.T("Twitch отключён") : Ui.T("Время входа истекло.");
         }
         catch (Exception ex)
         {
+            TwitchDiagnostics.Failure("monitor-stopped", ex);
             TwitchStatus.Text = ex.Message;
         }
         finally

@@ -45,15 +45,37 @@
         <TextBox x:Name="PluginOptions"/>
         <TextBlock x:Name="PluginCatalogStatus" Margin="0,6,0,0" TextWrapping="Wrap"/>
       </StackPanel>
+      <StackPanel x:Name="ElevenLabsOptions" Visibility="Collapsed">
+        <TextBlock Text="{local:Ui ElevenLabsApiKey}" Margin="0,10,0,4"/>
+        <PasswordBox x:Name="ElevenLabsApiKey" AutomationProperties.Name="{local:Ui ElevenLabsApiKey}"/>
+        <TextBlock Text="{local:Ui TtsModel}" Margin="0,10,0,4"/>
+        <ComboBox x:Name="ElevenLabsModel" IsEditable="True"/>
+        <TextBlock Text="{local:Ui ElevenLabsVoice}" Margin="0,10,0,4"/>
+        <ComboBox x:Name="ElevenLabsVoice" DisplayMemberPath="DisplayName" IsEditable="True"
+                  TextSearch.TextPath="Id" AutomationProperties.Name="{local:Ui ElevenLabsVoice}"/>
+        <Button x:Name="LoadElevenLabsVoicesButton" Content="{local:Ui LoadElevenLabsVoices}"
+                Click="LoadElevenLabsVoicesClicked" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+        <TextBlock x:Name="ElevenLabsCatalogStatus" TextWrapping="Wrap" Margin="0,6,0,0"/>
+      </StackPanel>
       <StackPanel x:Name="CompatibleTtsOptions" Visibility="Collapsed">
         <TextBlock Text="{local:Ui TtsEndpoint}" Margin="0,10,0,4"/>
         <TextBox x:Name="TtsEndpoint"/>
-        <TextBlock Text="{local:Ui TtsModel}" Margin="0,10,0,4"/>
-        <TextBox x:Name="TtsModel"/>
-        <TextBlock Text="{local:Ui TtsVoice}" Margin="0,10,0,4"/>
-        <TextBox x:Name="TtsVoice"/>
         <TextBlock Text="{local:Ui TtsApiKey}" Margin="0,10,0,4"/>
         <PasswordBox x:Name="TtsApiKey"/>
+        <TextBlock Text="{local:Ui TtsModel}" Margin="0,10,0,4"/>
+        <ComboBox x:Name="TtsModel" IsEditable="True" DisplayMemberPath="DisplayName" TextSearch.TextPath="Id"
+                  AutomationProperties.Name="{local:Ui TtsModel}"/>
+        <Button x:Name="LoadTtsModelsButton" Content="{local:Ui LoadTtsModels}" Click="LoadTtsModelsClicked"
+                HorizontalAlignment="Left" Margin="0,8,0,0"/>
+        <TextBlock x:Name="TtsModelsStatus" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <TextBlock Text="{local:Ui TtsVoice}" Margin="0,10,0,4"/>
+        <ComboBox x:Name="TtsVoice" IsEditable="True" DisplayMemberPath="DisplayName" TextSearch.TextPath="Id"
+                  AutomationProperties.Name="{local:Ui TtsVoice}"/>
+        <Button x:Name="LoadTtsVoicesButton" Content="{local:Ui LoadTtsVoices}" Click="LoadTtsVoicesClicked"
+                HorizontalAlignment="Left" Margin="0,8,0,0"/>
+        <TextBlock x:Name="TtsVoicesStatus" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <TextBlock Text="{local:Ui TtsVoicesEndpoint}" Margin="0,10,0,4"/>
+        <TextBox x:Name="TtsVoicesEndpoint" AutomationProperties.Name="{local:Ui TtsVoicesEndpoint}"/>
         <TextBlock Text="{local:Ui TtsFormat}" Margin="0,10,0,4"/>
         <ComboBox x:Name="TtsFormat">
           <ComboBoxItem Content="MP3"/>

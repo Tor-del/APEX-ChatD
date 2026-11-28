@@ -14,6 +14,11 @@ internal partial class SpeechVoiceEditor : Window
     private sealed record ProviderChoice(string Name, SpeechProvider BuiltIn, string? Id = null, PluginSpeech? Plugin = null);
     private sealed record VoiceLanguage(string Code, string Name);
     private readonly CancellationTokenSource catalogLifetime = new();
+    private readonly HttpClient catalogHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(15)
+    }) { Timeout = Timeout.InfiniteTimeSpan };
     private readonly SpeechVoiceProfile draft;
     private readonly Func<string, SpeechVoiceProfile, CancellationToken, Task> playSample;
     private CancellationTokenSource? samplePlayback;
@@ -39,6 +44,7 @@ internal partial class SpeechVoiceEditor : Window
             samplePlayback?.Cancel();
             catalogLifetime.Cancel();
             catalogLifetime.Dispose();
+            catalogHttp.Dispose();
         };
         loadingVoiceProfile = true;
         try
@@ -49,7 +55,8 @@ internal partial class SpeechVoiceEditor : Window
             var choices = new List<ProviderChoice>
             {
                 new(Ui.XamlText("WindowsVoice"), SpeechProvider.Windows),
-                new(Ui.XamlText("CompatibleTtsProvider"), SpeechProvider.Compatible)
+                new(Ui.XamlText("CompatibleTtsProvider"), SpeechProvider.Compatible),
+                new("ElevenLabs", SpeechProvider.ElevenLabs)
             };
             choices.AddRange(extensions.Select(item => new ProviderChoice(item.Value.Name,
                 item.Key == SpeechVoiceProfile.EdgeProviderId ? SpeechProvider.Edge : SpeechProvider.Windows, item.Key, item.Value)));
@@ -68,11 +75,19 @@ internal partial class SpeechVoiceEditor : Window
             PopulateLanguages(WindowsLanguage, windows.Select(voice => voice.Language), windowsLanguage);
             PopulateWindowsVoices(profile.Provider == SpeechProvider.Windows ? profile.Voice : null);
             TtsEndpoint.Text = profile.Endpoint;
+            TtsVoicesEndpoint.Text = profile.VoicesEndpoint;
             TtsModel.Text = profile.Model;
             TtsVoice.Text = profile.Provider == SpeechProvider.Compatible ? profile.Voice : "alloy";
             TtsFormat.SelectedIndex = profile.Format == SpeechAudioFormat.Wave ? 1 : 0;
             TtsApiKey.Clear();
-            try { TtsApiKey.Password = profile.ReadApiKey(); }
+            ElevenLabsModel.ItemsSource = new[] { ElevenLabsSpeechClient.DefaultModel, "eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_v3" };
+            ElevenLabsModel.Text = profile.Provider == SpeechProvider.ElevenLabs ? profile.Model : ElevenLabsSpeechClient.DefaultModel;
+            ElevenLabsVoice.Text = profile.Provider == SpeechProvider.ElevenLabs ? profile.Voice : "";
+            try
+            {
+                if (profile.Provider == SpeechProvider.ElevenLabs) ElevenLabsApiKey.Password = profile.ReadApiKey();
+                else TtsApiKey.Password = profile.ReadApiKey();
+            }
             catch (Exception ex) when (ex is CryptographicException or FormatException)
             {
                 VoiceProfileStatus.Text = Ui.T("Не удалось прочитать ключ TTS. Введите его заново.");
@@ -91,6 +106,10 @@ internal partial class SpeechVoiceEditor : Window
             loadingVoiceProfile = false;
         }
         Engine.SelectionChanged += (_, _) => UpdateProfileProvider();
+        TtsEndpoint.TextChanged += (_, _) => ResetCompatibleCatalogs();
+        TtsApiKey.PasswordChanged += (_, _) => ResetCompatibleCatalogs();
+        TtsVoicesEndpoint.TextChanged += (_, _) => ClearCatalog(TtsVoice, TtsVoicesStatus);
+        TtsModel.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => ClearCatalog(TtsVoice, TtsVoicesStatus)));
         WindowsLanguage.SelectionChanged += (_, _) =>
         {
             if (!loadingVoiceProfile) PopulateWindowsVoices();
@@ -160,13 +179,14 @@ internal partial class SpeechVoiceEditor : Window
             var choice = SelectedProvider;
             var provider = choice.BuiltIn;
             var endpoint = TtsEndpoint.Text.Trim();
-            var model = TtsModel.Text.Trim();
+            var model = provider == SpeechProvider.ElevenLabs ? ElevenLabsModel.Text.Trim() : CatalogSelection(TtsModel);
             var (voice, language, display) = choice.Id is not null
                 ? ((PluginVoice.SelectedItem as PluginVoiceInfo)?.Id ?? PluginVoice.Text.Trim(), (string?)PluginLanguage.SelectedValue ?? "", (PluginVoice.SelectedItem as PluginVoiceInfo)?.Name ?? PluginVoice.Text.Trim())
                 : provider switch
             {
                 SpeechProvider.Windows when WindowsVoice.SelectedItem is VoiceInformation windows => (windows.Id, windows.Language, windows.DisplayName),
-                SpeechProvider.Compatible => (TtsVoice.Text.Trim(), "", TtsVoice.Text.Trim()),
+                SpeechProvider.Compatible => (CatalogSelection(TtsVoice), "", (TtsVoice.SelectedItem as CompatibleTtsCatalog.Entry)?.Name ?? CatalogSelection(TtsVoice)),
+                SpeechProvider.ElevenLabs => (ReadElevenLabsVoiceId(), "", (ElevenLabsVoice.SelectedItem as ElevenLabsSpeechClient.Voice)?.Name ?? ReadElevenLabsVoiceId()),
                 _ => ("", "", "")
             };
             if (string.IsNullOrEmpty(voice))
@@ -180,14 +200,25 @@ internal partial class SpeechVoiceEditor : Window
                 VoiceProfileStatus.Text = Ui.T("Укажите HTTP(S)-адрес и модель TTS.");
                 return null;
             }
+            if (choice.Id is null && provider == SpeechProvider.ElevenLabs &&
+                (string.IsNullOrWhiteSpace(ElevenLabsApiKey.Password) || string.IsNullOrWhiteSpace(model)))
+            {
+                VoiceProfileStatus.Text = Ui.Translate("Введите ключ API и модель ElevenLabs.", "Enter the ElevenLabs API key and model.");
+                return null;
+            }
             return draft with
             {
                 Name = string.IsNullOrWhiteSpace(VoiceProfileName.Text) ? display : VoiceProfileName.Text.Trim(),
                 Provider = provider, PluginProviderId = choice.Id, Voice = voice, Language = language,
                 ProviderOptions = choice.Id is null ? "" : PluginOptions.Text,
-                Endpoint = endpoint, Model = model,
-                Format = TtsFormat.SelectedIndex == 1 ? SpeechAudioFormat.Wave : SpeechAudioFormat.Mp3,
-                ProtectedApiKey = choice.Id is null && provider == SpeechProvider.Compatible ? SpeechVoiceProfile.ProtectApiKey(TtsApiKey.Password) : "",
+                Endpoint = endpoint, Model = model, VoicesEndpoint = TtsVoicesEndpoint.Text.Trim(),
+                Format = provider != SpeechProvider.ElevenLabs && TtsFormat.SelectedIndex == 1 ? SpeechAudioFormat.Wave : SpeechAudioFormat.Mp3,
+                ProtectedApiKey = choice.Id is not null ? "" : provider switch
+                {
+                    SpeechProvider.Compatible => SpeechVoiceProfile.ProtectApiKey(TtsApiKey.Password),
+                    SpeechProvider.ElevenLabs => SpeechVoiceProfile.ProtectApiKey(ElevenLabsApiKey.Password),
+                    _ => ""
+                },
                 Rate = (int)Rate.Value, Volume = (int)VoiceVolume.Value, Effect = (SpeechEffect)SpeechEffectChoice.SelectedIndex,
                 Intensity = (int)SpeechEffectIntensity.Value, RadioNoise = SpeechRadioNoise.IsChecked == true,
                 Pitch = (int)SpeechPitch.Value, Formant = (int)SpeechFormant.Value
@@ -206,6 +237,10 @@ internal partial class SpeechVoiceEditor : Window
         var choice = SelectedProvider;
         WindowsVoiceOptions.Visibility = choice.Id is null && choice.BuiltIn == SpeechProvider.Windows ? Visibility.Visible : Visibility.Collapsed;
         CompatibleTtsOptions.Visibility = choice.Id is null && choice.BuiltIn == SpeechProvider.Compatible ? Visibility.Visible : Visibility.Collapsed;
+        var elevenLabs = choice.Id is null && choice.BuiltIn == SpeechProvider.ElevenLabs;
+        ElevenLabsOptions.Visibility = elevenLabs ? Visibility.Visible : Visibility.Collapsed;
+        Rate.Minimum = elevenLabs ? -30 : -50;
+        Rate.Maximum = elevenLabs ? 20 : 100;
         PluginVoiceOptions.Visibility = choice.Id is not null ? Visibility.Visible : Visibility.Collapsed;
         if (choice.Id is null) return;
         var existing = choice.Id == draft.ExtensionProviderId;
@@ -231,6 +266,109 @@ internal partial class SpeechVoiceEditor : Window
         {
             if (!closed && ReferenceEquals(SelectedProvider, choice))
                 PluginCatalogStatus.Text = ex.Message;
+        }
+    }
+
+    private string ReadElevenLabsVoiceId() =>
+        (ElevenLabsVoice.SelectedItem as ElevenLabsSpeechClient.Voice)?.Id ?? ElevenLabsVoice.Text.Trim();
+
+    private async void LoadElevenLabsVoicesClicked(object sender, RoutedEventArgs e)
+    {
+        var key = ElevenLabsApiKey.Password;
+        LoadElevenLabsVoicesButton.IsEnabled = false;
+        ElevenLabsCatalogStatus.Text = Ui.Translate("Загружаем голоса…", "Loading voices…");
+        try
+        {
+            var voices = await new ElevenLabsSpeechClient(catalogHttp).GetVoicesAsync(key, catalogLifetime.Token);
+            if (closed) return;
+            if (ElevenLabsApiKey.Password != key)
+            {
+                ElevenLabsCatalogStatus.Text = "";
+                return;
+            }
+            var preferred = ReadElevenLabsVoiceId();
+            ElevenLabsVoice.ItemsSource = voices;
+            ElevenLabsVoice.SelectedItem = voices.FirstOrDefault(voice => voice.Id == preferred);
+            if (ElevenLabsVoice.SelectedItem is null) ElevenLabsVoice.Text = preferred;
+            ElevenLabsCatalogStatus.Text = voices.Count == 0
+                ? Ui.Translate("Голоса не найдены. Можно ввести Voice ID вручную.", "No voices found. You can enter a Voice ID manually.") : "";
+        }
+        catch (OperationCanceledException) when (closed) { }
+        catch (Exception ex)
+        {
+            if (!closed) ElevenLabsCatalogStatus.Text = ex is OperationCanceledException
+                ? Ui.Translate("Истекло время загрузки голосов.", "Loading voices timed out.") : ex.Message;
+        }
+        finally
+        {
+            if (!closed) LoadElevenLabsVoicesButton.IsEnabled = true;
+        }
+    }
+
+    private static string CatalogSelection(ComboBox selector) =>
+        (selector.SelectedItem as CompatibleTtsCatalog.Entry)?.Id ?? selector.Text.Trim();
+
+    private static void ClearCatalog(ComboBox selector, TextBlock status)
+    {
+        var value = CatalogSelection(selector);
+        selector.ItemsSource = null;
+        selector.Text = value;
+        status.Text = "";
+    }
+
+    private void ResetCompatibleCatalogs()
+    {
+        ClearCatalog(TtsModel, TtsModelsStatus);
+        ClearCatalog(TtsVoice, TtsVoicesStatus);
+    }
+
+    private async void LoadTtsModelsClicked(object sender, RoutedEventArgs e) => await LoadCompatibleCatalogAsync(models: true);
+    private async void LoadTtsVoicesClicked(object sender, RoutedEventArgs e) => await LoadCompatibleCatalogAsync(models: false);
+
+    private async Task LoadCompatibleCatalogAsync(bool models)
+    {
+        var button = models ? LoadTtsModelsButton : LoadTtsVoicesButton;
+        var status = models ? TtsModelsStatus : TtsVoicesStatus;
+        var selector = models ? TtsModel : TtsVoice;
+        var endpoint = TtsEndpoint.Text.Trim();
+        var voicesEndpoint = TtsVoicesEndpoint.Text.Trim();
+        var key = TtsApiKey.Password;
+        var model = CatalogSelection(TtsModel);
+        bool Current() => !closed && endpoint == TtsEndpoint.Text.Trim() && key == TtsApiKey.Password &&
+            (models || (voicesEndpoint == TtsVoicesEndpoint.Text.Trim() && model == CatalogSelection(TtsModel)));
+        button.IsEnabled = false;
+        status.Text = Ui.Translate("Загружаем список…", "Loading catalog…");
+        try
+        {
+            var client = new CompatibleTtsCatalog(catalogHttp);
+            var entries = models ? await client.GetModelsAsync(endpoint, key, catalogLifetime.Token)
+                : await client.GetVoicesAsync(endpoint, voicesEndpoint, key, model, catalogLifetime.Token);
+            if (!Current()) return;
+            var preferred = CatalogSelection(selector);
+            selector.ItemsSource = entries;
+            selector.SelectedItem = entries.FirstOrDefault(item => item.Id == preferred);
+            if (selector.SelectedItem is null) selector.Text = preferred;
+            status.Text = entries.Count == 0
+                ? Ui.Translate("Список пуст. Можно ввести значение вручную.", "The list is empty. You can enter the value manually.")
+                : models
+                    ? Ui.Translate("Выберите модель с поддержкой синтеза речи: список сервиса может содержать и другие модели.",
+                        "Choose a model that supports text to speech: the service list may include other models.")
+                    : "";
+            if (entries.Count > 0) selector.IsDropDownOpen = true;
+        }
+        catch (OperationCanceledException) when (closed) { }
+        catch (Exception ex)
+        {
+            if (Current()) status.Text = ex is OperationCanceledException
+                ? Ui.Translate("Истекло время загрузки списка.", "Loading the catalog timed out.") : ex.Message;
+        }
+        finally
+        {
+            if (!closed)
+            {
+                button.IsEnabled = true;
+                if (!Current()) status.Text = "";
+            }
         }
     }
 

@@ -267,6 +267,12 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
                 _ => throw new InvalidDataException("Unsupported plugin audio format.")
             };
         }
+        else if (profile.Provider == SpeechProvider.ElevenLabs)
+        {
+            format = SpeechAudioFormat.Mp3;
+            await new ElevenLabsSpeechClient(compatibleHttp).SynthesizeAsync(text, profile.Voice, profile.Model,
+                profile.ReadApiKey(), profile.Rate, bytes, synthesisCt);
+        }
         else if (profile.Provider == SpeechProvider.Compatible)
         {
             using var client = new OpenAiSpeechClient(

@@ -4,7 +4,7 @@ using ScreenReader.Speech;
 
 namespace TwitchChatAgent;
 
-internal enum SpeechProvider { Windows, Edge, Compatible }
+internal enum SpeechProvider { Windows = 0, Edge = 1, Compatible = 2, ElevenLabs = 3 }
 
 internal sealed record SpeechVoiceProfile
 {
@@ -21,6 +21,7 @@ internal sealed record SpeechVoiceProfile
     public string Voice { get; init; } = "";
     public string Language { get; init; } = "";
     public string Endpoint { get; init; } = "http://127.0.0.1:5050/v1/audio/speech";
+    public string VoicesEndpoint { get; init; } = "";
     public string Model { get; init; } = "tts-1";
     public SpeechAudioFormat Format { get; init; } = SpeechAudioFormat.Mp3;
     public string ProtectedApiKey { get; init; } = "";

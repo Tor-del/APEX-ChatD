@@ -57,10 +57,10 @@ Name: "edgetts"; Description: "{cm:EdgeTts}"
 #endif
 
 [Files]
-Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "ScreenReader.Edge.*,BundledPlugins\*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#UpdaterPayload}\*"; DestDir: "{app}\BundledPlugins\apexchatd.github-updater"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "ScreenReader.Edge.*,Plugins\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#UpdaterPayload}\*"; DestDir: "{app}\Plugins\apexchatd.github-updater"; Flags: ignoreversion recursesubdirs createallsubdirs
 #ifdef EdgePayload
-Source: "{#EdgePayload}\*"; DestDir: "{app}\BundledPlugins\apexchatd.edge-tts"; Tasks: edgetts; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#EdgePayload}\*"; DestDir: "{app}\Plugins\apexchatd.edge-tts"; Tasks: edgetts; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 Source: "..\Vendor\THIRD-PARTY-NOTICES.md"; DestDir: "{app}\source"; Flags: ignoreversion
 Source: "..\Vendor\Directory.Build.props"; DestDir: "{app}\source"; Flags: ignoreversion
@@ -82,8 +82,10 @@ Filename: "{app}\{#AppExe}"; Parameters: "--show-settings"; WorkingDir: "{app}";
 
 [InstallDelete]
 Type: files; Name: "{app}\ScreenReader.Edge.dll"
-Type: filesandordirs; Name: "{app}\BundledPlugins\apexchatd.github-updater"
-Type: filesandordirs; Name: "{app}\BundledPlugins\apexchatd.edge-tts"
+Type: filesandordirs; Name: "{app}\Plugins\apexchatd.github-updater"
+#ifdef EdgePayload
+Type: filesandordirs; Name: "{app}\Plugins\apexchatd.edge-tts"; Tasks: edgetts
+#endif
 
 [UninstallDelete]
 Type: files; Name: "{app}\previous-version.txt"

@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using System.Windows;
 using ApexChatd.Plugins;
+using Preference = TwitchChatAgent.PluginPreference;
 
 namespace TwitchChatAgent;
 
@@ -17,8 +18,7 @@ internal sealed class PluginManager
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string Root = Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "TwitchChatAgent");
-    private static readonly string Packages = Path.Combine(Root, "Plugins");
-    private static readonly string Bundled = Path.Combine(AppContext.BaseDirectory, "BundledPlugins");
+    private static readonly string Packages = Path.Combine(AppContext.BaseDirectory, "Plugins");
     private static readonly string StatePath = Path.Combine(Root, "plugins.json");
     private static readonly Assembly Sdk = typeof(Plugin).Assembly;
     private static readonly Version AppVersion = typeof(App).Assembly.GetName().Version!;
@@ -36,12 +36,10 @@ internal sealed class PluginManager
         Dictionary<string, string>? Files, string? UpdateUrl, string? TabIcon);
     internal sealed record Shortcut(string Id, string PluginName, string Title, Func<Task> Invoke);
     internal enum Trust { Unreviewed, Reviewed, Invalid }
-    private sealed record Preference(bool Enabled, bool Removed);
-    internal sealed class Entry(string path, bool bundled)
+    internal sealed class Entry(string path)
     {
         public string Path { get; } = path;
-        public bool Bundled { get; } = bundled;
-        public string Key => (Bundled ? "bundle/" : "user/") + System.IO.Path.GetFileName(Path);
+        public string Key => System.IO.Path.GetFileName(Path);
         public Manifest? Package { get; set; }
         public Trust Signature { get; set; }
         public string? Problem { get; set; }
@@ -55,6 +53,7 @@ internal sealed class PluginManager
         this.window = window;
         this.exit = exit;
         this.notify = notify;
+        PluginStorageMigration.Run(Root, AppContext.BaseDirectory);
         if (File.Exists(StatePath))
         {
             var saved = JsonSerializer.Deserialize<Dictionary<string, Preference>>(File.ReadAllBytes(StatePath), Json);
@@ -62,8 +61,7 @@ internal sealed class PluginManager
                 foreach (var (key, value) in saved)
                     if (value is not null) preferences[key] = value;
         }
-        Scan(Bundled, bundled: true);
-        Scan(Packages, bundled: false);
+        Scan();
     }
 
     public IEnumerable<Entry> Entries => entries.Where(entry => !Removed(entry));
@@ -71,13 +69,11 @@ internal sealed class PluginManager
     public IEnumerable<Shortcut> Shortcuts => active.SelectMany(context => context.Shortcuts.Values);
     public bool Enabled(Entry entry)
     {
-        // Older versions could mark a bundled plugin as removed. A package shipped
-        // with this build uses its default unless the user explicitly disabled it.
-        if (preferences.TryGetValue(entry.Key, out var value) && (!entry.Bundled || !value.Removed))
+        if (preferences.TryGetValue(entry.Key, out var value))
             return value.Enabled;
-        return entry.Bundled;
+        return entry.Signature == Trust.Reviewed;
     }
-    private bool Removed(Entry entry) => !entry.Bundled &&
+    private bool Removed(Entry entry) =>
         preferences.TryGetValue(entry.Key, out var value) && value.Removed;
     public static string OpenablePackageDirectory()
     {
@@ -87,18 +83,18 @@ internal sealed class PluginManager
 
     public static string DataDirectory(string id) => Path.Combine(Root, "PluginData", id);
 
-    private void Scan(string root, bool bundled)
+    private void Scan()
     {
-        if (!Directory.Exists(root)) return;
-        RejectLink(root);
-        foreach (var path in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
+        if (!Directory.Exists(Packages)) return;
+        RejectLink(Packages);
+        foreach (var path in Directory.EnumerateDirectories(Packages).Order(StringComparer.OrdinalIgnoreCase))
         {
-            var entry = new Entry(path, bundled);
+            var entry = new Entry(path);
             if (Removed(entry))
             {
                 try
                 {
-                    // Only remove direct children of the per-user plugin directory.
+                    // Only remove direct children of the plugin directory.
                     if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Packages, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Invalid plugin directory.");
                     RejectLink(path);
@@ -220,11 +216,11 @@ internal sealed class PluginManager
     {
         Directory.CreateDirectory(Packages);
         RejectLink(Packages);
-        var stage = Path.Combine(Root, ".plugin-" + Guid.NewGuid().ToString("N"));
+        var stage = Path.Combine(AppContext.BaseDirectory, ".plugin-" + Guid.NewGuid().ToString("N"));
         try
         {
             ZipFile.ExtractToDirectory(zip, stage);
-            var candidate = new Entry(stage, bundled: false);
+            var candidate = new Entry(stage);
             Inspect(candidate);
             if (candidate.Package is null || !candidate.ValidPayload)
                 throw new InvalidDataException(candidate.Problem);
@@ -233,13 +229,15 @@ internal sealed class PluginManager
                 throw new InvalidOperationException(Ui.T("Плагин с таким идентификатором уже установлен."));
             var path = Path.Combine(Packages, package.Id);
             Directory.Move(stage, path);
-            var entry = new Entry(path, bundled: false);
+            var entry = new Entry(path);
             Inspect(entry);
+            Change(entry, new(false, false));
             entries.Add(entry);
         }
         finally
         {
-            if (Directory.Exists(stage) && Path.GetDirectoryName(Path.GetFullPath(stage)) == Root)
+            if (Directory.Exists(stage) && string.Equals(Path.GetDirectoryName(Path.GetFullPath(stage)),
+                Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase))
                 Directory.Delete(stage, recursive: true);
         }
     }
@@ -247,7 +245,6 @@ internal sealed class PluginManager
     public void SetEnabled(Entry entry, bool enabled) => Change(entry, new(enabled, false));
     public void Remove(Entry entry)
     {
-        if (entry.Bundled) throw new InvalidOperationException("Bundled plugins can be disabled.");
         Change(entry, new(false, true));
     }
 

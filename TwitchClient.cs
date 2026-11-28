@@ -49,7 +49,7 @@ internal sealed class TwitchSignInRequiredException(string message) : Exception(
 
 internal sealed class TwitchClient
 {
-    public const string DefaultClientId = "l2hoowsobx1u60bn5ax6qht8hutclo";
+    public const string DefaultClientId = "4uiqtbhw6mazzr06ecc7i85hvhkxef";
     private const string Scope = "user:read:chat";
     private const string DeleteScope = "moderator:manage:chat_messages";
     private const string Identity = "https://id.twitch.tv/oauth2/";
@@ -132,6 +132,7 @@ internal sealed class TwitchClient
         Action<string> status, Action<ChatMessage> publish, Action<Func<ChatMessage, bool>> remove,
         Action<TwitchModeration?> setModeration, CancellationToken ct)
     {
+        TwitchDiagnostics.Write("monitor-start");
         var seen = new HashSet<string>();
         var order = new Queue<string>();
         var forceRefresh = false;
@@ -147,6 +148,7 @@ internal sealed class TwitchClient
             catch (Exception ex) when (!ct.IsCancellationRequested &&
                 ex is HttpRequestException or WebSocketException or IOException or OperationCanceledException or JsonException)
             {
+                TwitchDiagnostics.Failure("reconnect-retry", ex);
                 if (ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
                     forceRefresh = true;
                 setModeration(null);
@@ -168,9 +170,13 @@ internal sealed class TwitchClient
 
             forceRefresh = true;
             if (string.IsNullOrWhiteSpace(tokens.Refresh))
+            {
+                TwitchDiagnostics.Write("refresh-token-missing");
                 throw SignInRequired();
+            }
             using var response = await PostAsync("token", ct, ("client_id", clientId),
                 ("grant_type", "refresh_token"), ("refresh_token", tokens.Refresh));
+            TwitchDiagnostics.Write($"refresh-response http={(int)response.StatusCode}");
             if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw SignInRequired();
             response.EnsureSuccessStatusCode();
@@ -180,6 +186,7 @@ internal sealed class TwitchClient
             ct.ThrowIfCancellationRequested();
             tokens = renewed;
             save(tokens);
+            TwitchDiagnostics.Write("refresh-saved");
             forceRefresh = false;
             awaitingValidation = true;
             validationRejections = 0;
@@ -192,7 +199,10 @@ internal sealed class TwitchClient
             if (account is null)
             {
                 if (++validationRejections >= 3)
+                {
+                    TwitchDiagnostics.Write("renewed-token-rejected");
                     throw new TwitchSignInRequiredException(Ui.T("Twitch не принял обновлённый токен."));
+                }
                 throw new IOException(Ui.T("Twitch не принял обновлённый токен."));
             }
             awaitingValidation = false;
@@ -252,8 +262,8 @@ internal sealed class TwitchClient
         try
         {
             var welcome = await ReceiveAsync(socket, 10, ct);
+            var timeout = ReadWelcomeTimeout(welcome);
             var session = welcome.GetProperty("payload").GetProperty("session");
-            var timeout = session.GetProperty("keepalive_timeout_seconds").GetInt32();
             var moderation = account.Session;
             var sessionId = session.GetProperty("id").GetString()!;
             await SubscribeAsync(moderation, sessionId, ChatMessageEvent, ct);
@@ -292,6 +302,7 @@ internal sealed class TwitchClient
                         DateTimeOffset.UtcNow < account.ExpiresAt &&
                         ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
                     {
+                        TwitchDiagnostics.Failure("authorization-retry", ex);
                         // Keep the chat open and coalesce further refresh requests until the retry.
                         nextCheck = Task.Delay(RetryDelay, listening.Token);
                         refreshRequested = nextCheck;
@@ -311,6 +322,7 @@ internal sealed class TwitchClient
                             metadata.GetProperty("message_id").GetString()!, payload.GetProperty("event"));
                         break;
                     case "session_reconnect":
+                        TwitchDiagnostics.Write("server-reconnect");
                         var uri = new Uri(payload.GetProperty("session").GetProperty("reconnect_url").GetString()!);
                         if (uri.Scheme != "wss" || uri.Host != Gateway.Host)
                             throw new IOException(Ui.T("Неожиданный адрес переподключения."));
@@ -318,8 +330,7 @@ internal sealed class TwitchClient
                         try
                         {
                             var nextWelcome = await ReceiveAsync(next, 10, ct);
-                            timeout = nextWelcome.GetProperty("payload").GetProperty("session")
-                                .GetProperty("keepalive_timeout_seconds").GetInt32();
+                            timeout = ReadWelcomeTimeout(nextWelcome, timeout);
                         }
                         catch
                         {
@@ -328,8 +339,10 @@ internal sealed class TwitchClient
                         }
                         socket.Dispose();
                         socket = next;
+                        TwitchDiagnostics.Write("server-reconnect-complete");
                         break;
                     case "revocation":
+                        TwitchDiagnostics.Write("subscription-revoked");
                         if (payload.GetProperty("subscription").GetProperty("status").GetString() == "authorization_revoked")
                             // The subscription may have been created with an older access token.
                             // Reopen it after validating the current token.
@@ -346,6 +359,30 @@ internal sealed class TwitchClient
             if (receive is not null)
                 await ((Task)receive).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+    }
+
+    private static int ReadWelcomeTimeout(JsonElement welcome, int? previousTimeout = null)
+    {
+        if (welcome.ValueKind == JsonValueKind.Object &&
+            welcome.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object &&
+            metadata.TryGetProperty("message_type", out var type) && type.ValueKind == JsonValueKind.String && type.ValueEquals("session_welcome") &&
+            welcome.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object &&
+            payload.TryGetProperty("session", out var session) && session.ValueKind == JsonValueKind.Object)
+        {
+            // A migrated session retains its negotiated timeout when Twitch omits it.
+            if (!session.TryGetProperty("keepalive_timeout_seconds", out var value) || value.ValueKind == JsonValueKind.Null)
+            {
+                if (previousTimeout is { } previous)
+                {
+                    TwitchDiagnostics.Write("server-reconnect-retained-timeout");
+                    return previous;
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var seconds) && seconds is >= 10 and <= 600)
+                return seconds;
+        }
+        // Protocol errors should reconnect rather than terminate the account monitor.
+        throw new IOException(Ui.T("Соединение Twitch закрыто или получен недопустимый кадр."));
     }
 
     private static Task DelayUntil(DateTimeOffset time, CancellationToken ct)
@@ -454,14 +491,19 @@ internal sealed class TwitchClient
         using var request = new HttpRequestMessage(HttpMethod.Get, Identity + "validate");
         request.Headers.Authorization = new AuthenticationHeaderValue("OAuth", token);
         using var response = await Http.SendAsync(request, ct);
+        TwitchDiagnostics.Write($"validate-response http={(int)response.StatusCode}");
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             return null;
         response.EnsureSuccessStatusCode();
         var account = await ReadAsync(response, ct);
+        TwitchDiagnostics.Write($"validate-expiry seconds={account.GetProperty("expires_in").GetInt32()}");
         var scopes = account.GetProperty("scopes").EnumerateArray().Select(scope => scope.GetString()).ToHashSet();
         if (account.GetProperty("client_id").GetString() != clientId || !scopes.Contains(Scope) ||
             account.GetProperty("user_id").GetString() is not { Length: > 0 } channel)
+        {
+            TwitchDiagnostics.Write("account-or-scope-mismatch");
             throw new TwitchSignInRequiredException(Ui.T("Токен Twitch не соответствует настройкам приложения."));
+        }
 
         return new(new TwitchModeration(clientId, token, channel, scopes.Contains(DeleteScope)),
             account.GetProperty("login").GetString(),

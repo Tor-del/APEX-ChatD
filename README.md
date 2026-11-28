@@ -14,8 +14,12 @@ After an upgrade from 1.18.0 or later, **Roll back to the previous version** rei
 
 ## Connect Twitch
 
+Upgrading to 1.20.22 requires signing in to Twitch once because the app now uses a new Public Client ID. There is no need to create tokens manually.
+
 1. On the **Twitch** tab, select **Connect Twitch** and authorize access in your browser with your channel account.
 2. The app requests chat and moderation permissions. It renews the Twitch access token while running, stores the session with Windows DPAPI, and restores it on startup. Reconnect if Twitch revokes access or the session can no longer be renewed.
+
+If the connection drops unexpectedly, save the status text from the Twitch tab and `%LOCALAPPDATA%\TwitchChatAgent\twitch-diagnostics.log` (including `.previous` if present). The log records timestamps, authorization stages, HTTP codes and error types without tokens, account names or chat messages.
 
 If a sign-in code appears and the browser does not open, use the **Open in browser** or **Copy link** icon in the notice below the code.
 
@@ -30,7 +34,11 @@ Use **Refresh Twitch permissions** if you previously connected without moderatio
 
 ## Speech and controls
 
-Add voice profiles using Windows voices, an OpenAI-compatible speech endpoint, or a TTS plugin. The installer with Edge TTS offers it as an optional plugin, selected by default. The [Edge TTS releases](https://github.com/Tor-del/APEX-ChatD-Plugin-EdgeTTS/releases/latest) also provide a separately installable ZIP. Double-click a profile or select **Edit** to open its settings. Use the checkboxes to enable or disable profiles. Speech uses the only enabled voice with an available provider, picks one at random for each message when there are several, and pauses reading new messages when there are none.
+Add voice profiles using Windows voices, ElevenLabs, an OpenAI-compatible speech endpoint, or a TTS plugin. The installer with Edge TTS offers it as an optional plugin, selected by default. The [Edge TTS releases](https://github.com/Tor-del/APEX-ChatD-Plugin-EdgeTTS/releases/latest) also provide a separately installable ZIP. Double-click a profile or select **Edit** to open its settings. Use the checkboxes to enable or disable profiles. Speech uses the only enabled voice with an available provider, picks one at random for each message when there are several, and pauses reading new messages when there are none.
+
+For **ElevenLabs**, select **Add** on the **Voices** tab and choose **ElevenLabs**. Enter an API key with text-to-speech and voice read permissions, then select **Load account voices** and choose a voice, or enter a Voice ID manually. Voice read permission is unnecessary for manual entry. The default model is `eleven_multilingual_v2`; you can select another model or enter its ID. Select **Listen**, then save the profile. Synthesis, including samples, uses your ElevenLabs account quota. The key is protected with Windows DPAPI. Speed ranges from −30% to +20%; the app applies audio effects after synthesis.
+
+For an **OpenAI-compatible TTS server**, enter the full speech URL (for example, `http://127.0.0.1:5050/v1/audio/speech`) and an API key if required. Select **Load models** and choose a model that supports text to speech; the service may also list other models. Then select **Load voices**. For a standard speech URL, the app tries `/v1/audio/voices`, followed by `/v1/voices` if the route is unavailable, preserving proxy prefixes and URL query parameters. Set **Voice list URL** for a custom catalog. For direct `https://api.openai.com/v1/audio/speech`, the app shows built-in voices from OpenAI's documentation for the selected model. Both model and voice allow manual entry when a service does not provide catalogs. Listen to a sample before saving.
 
 In **Voices**, turn on **Assign a voice to each user** to see the list of Twitch users and their saved voices. Select a user, choose an enabled profile with an available provider, and click **Assign** to change their voice. Use **Remove assignment** for one user or **Clear list** for everyone. A new voice is chosen when the user's next message enters the speech queue. Assignments survive app restarts. If an assigned voice is disabled or its provider is unavailable, speech temporarily uses another voice while keeping the assignment.
 
@@ -44,7 +52,7 @@ Russian and English are built in. To add a language, place a UTF-8 JSON file nam
 
 ## Plugins
 
-Use **Plugins → Add plugin** to install a ZIP. Enable the plugin and select **Restart app**. Use **Open folder** to view user-installed plugin files. The list shows which releases APEX Chatd has reviewed and explains compatibility errors. Assign shortcuts for active plugin commands under **Controls → Plugin shortcuts**. For plugins that provide a release URL, **Check for update** checks for a newer version and can open its release page. See the [plugin SDK and packaging guide](Plugins/README.md).
+Use **Plugins → Add plugin** to install a ZIP. Enable the plugin and select **Restart app**. All plugins are stored in the `Plugins` folder next to the EXE. Use **Open folder** to open it. On upgrade from older versions, packages from the user folder and the old `BundledPlugins` folder are copied here automatically, preserving enabled and disabled states. Original files remain available for rollback. App updates replace the plugins included in the distribution and preserve other packages and explicitly disabled states. Plugin settings and data remain in `%LOCALAPPDATA%\TwitchChatAgent`. The list shows which releases APEX Chatd has reviewed and explains compatibility errors. Assign shortcuts for active plugin commands under **Controls → Plugin shortcuts**. For plugins that provide a release URL, **Check for update** checks for a newer version and can open its release page. See the [plugin SDK and packaging guide](Plugins/README.md).
 
 ## Build from source
 

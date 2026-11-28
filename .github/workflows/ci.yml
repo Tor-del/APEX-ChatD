@@ -47,6 +47,13 @@ jobs:
               throw "Release tag must match v$version from TwitchChatAgent.csproj"
             }
           }
+      - name: Run regression checks
+        shell: pwsh
+        run: |
+          foreach ($suite in @('PluginMigration', 'TwitchSession', 'ElevenLabs', 'CompatibleTtsCatalog')) {
+            dotnet run --project "Tests/$suite/$suite.csproj" -c Release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Download the latest Edge TTS release
         if: matrix.edge == 'with-edge-tts'
         shell: pwsh

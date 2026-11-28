@@ -60,13 +60,13 @@ $compilerArguments += Join-Path $PSScriptRoot 'APEXChatd.iss'
 & $Compiler @compilerArguments
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$bundled = Join-Path $payload 'BundledPlugins'
-[void][IO.Directory]::CreateDirectory($bundled)
-Copy-Item -LiteralPath $updaterPayload -Destination (Join-Path $bundled 'apexchatd.github-updater') -Recurse
+$plugins = Join-Path $payload 'Plugins'
+[void][IO.Directory]::CreateDirectory($plugins)
+Copy-Item -LiteralPath $updaterPayload -Destination (Join-Path $plugins 'apexchatd.github-updater') -Recurse
 $suffix = '-x64'
 $variant = 'no-edge-tts'
 if ($edgePayload) {
-    Copy-Item -LiteralPath $edgePayload -Destination (Join-Path $bundled 'apexchatd.edge-tts') -Recurse
+    Copy-Item -LiteralPath $edgePayload -Destination (Join-Path $plugins 'apexchatd.edge-tts') -Recurse
     $suffix = '-edge-tts-x64'
     $variant = 'edge-tts'
 }
