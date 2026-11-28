@@ -1002,7 +1002,8 @@ public partial class MainWindow : Window
     }
 
     private void TestClicked(object sender, RoutedEventArgs e) =>
-        Publish(new ChatMessage(Ui.T("Пример"), Ui.F("Тестовое сообщение номер {0}.", ++tests)), isTest: true);
+        Publish(new ChatMessage(Ui.T("Пример"), Ui.F("Тестовое сообщение номер {0}.", ++tests))
+        { Badges = TwitchBadges.Preview() }, isTest: true);
     private void PauseClicked(object sender, RoutedEventArgs e) => speech.TogglePause();
     private void SkipClicked(object sender, RoutedEventArgs e) => speech.Skip();
     private void ClearClicked(object sender, RoutedEventArgs e) => speech.Clear();

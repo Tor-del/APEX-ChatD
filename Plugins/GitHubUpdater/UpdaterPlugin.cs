@@ -28,6 +28,8 @@ public sealed class UpdaterPlugin : Plugin
     private TextBlock UpdateStatus = null!;
     private StackPanel panel = null!;
     private bool checkingUpdates;
+    private GitHubUpdater.Release? pendingRelease;
+    private bool pendingManual;
     private bool exiting => updateLifetime.IsCancellationRequested;
     private string SettingsPath => Path.Combine(context.DataDirectory, "settings.json");
 
@@ -70,6 +72,7 @@ public sealed class UpdaterPlugin : Plugin
             context.Log(ex.Message);
         }
         updateTimer.Tick += CheckOnTimer;
+        context.MainWindow.Activated += MainWindowActivated;
         ScheduleUpdateChecks();
         return Task.CompletedTask;
     }
@@ -78,6 +81,8 @@ public sealed class UpdaterPlugin : Plugin
     {
         updateTimer.Stop();
         updateTimer.Tick -= CheckOnTimer;
+        context.MainWindow.Activated -= MainWindowActivated;
+        pendingRelease = null;
         return Task.CompletedTask;
     }
 
@@ -123,7 +128,13 @@ public sealed class UpdaterPlugin : Plugin
 
     private async void CheckUpdatesClicked(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync(manual: true);
 
-    private async Task CheckForUpdatesAsync(bool manual)
+    private async void MainWindowActivated(object? sender, EventArgs e)
+    {
+        if (pendingRelease is { } release && (pendingManual || settings.AutoCheckUpdates))
+            await CheckForUpdatesAsync(pendingManual, release);
+    }
+
+    private async Task CheckForUpdatesAsync(bool manual, GitHubUpdater.Release? knownRelease = null)
     {
         if (checkingUpdates || exiting) return;
         checkingUpdates = true;
@@ -134,10 +145,11 @@ public sealed class UpdaterPlugin : Plugin
         try
         {
             if (manual) UpdateStatus.Text = Ui.T("Проверяем обновления…");
-            var release = await updater.CheckAsync(context.AppVersion, ct);
+            var release = knownRelease ?? await updater.CheckAsync(context.AppVersion, ct);
             if (exiting || (!manual && !settings.AutoCheckUpdates)) return;
             if (release is null)
             {
+                pendingRelease = null;
                 UpdateStatus.Text = manual ? Ui.T("Установлена актуальная версия.") : "";
                 return;
             }
@@ -146,9 +158,15 @@ public sealed class UpdaterPlugin : Plugin
             if (!manual && (settings.IgnoredUpdateVersion == version ||
                 settings.DeferredUpdateVersion == version && settings.UpdateReminderAfter > DateTimeOffset.UtcNow))
                 return;
+            UpdateStatus.Text = Ui.F("Доступна версия APEX Chatd {0}.", version);
+            pendingRelease = release;
+            pendingManual = manual;
+            var owner = context.MainWindow;
+            if (!owner.IsVisible || owner.WindowState == WindowState.Minimized || !owner.IsActive)
+                return;
             var installDirectory = GitHubUpdater.FindInstallation();
             var prompt = new UpdatePrompt(context, release.Version, installDirectory is not null);
-            UpdateStatus.Text = Ui.F("Доступна версия APEX Chatd {0}.", version);
+            pendingRelease = null;
             prompt.ShowDialog();
             if (exiting) return;
             switch (prompt.Decision)

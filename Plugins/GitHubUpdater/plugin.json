@@ -1,7 +1,7 @@
 {
   "id": "apexchatd.github-updater",
   "name": "GitHub Updater",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "entryAssembly": "ApexChatd.GitHubUpdater.dll",
   "entryType": "ApexChatd.GitHubUpdates.UpdaterPlugin",
   "tabIcon": "\uE72C",

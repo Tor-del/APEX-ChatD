@@ -15,6 +15,7 @@ internal sealed record ChatMessage(string Name, string Text,
     [property: JsonIgnore] bool IsModerator = false, string? NameColor = null)
 {
     public ChatMessagePart[] Parts { get; init; } = [];
+    public ChatBadge[] Badges { get; init; } = [];
     public Guid DisplayId { get; } = Guid.NewGuid();
     public long DisplayTimeMs => ReceivedAt.ToUnixTimeMilliseconds();
     internal DateTimeOffset ReceivedAt { get; init; } = DateTimeOffset.UtcNow;
@@ -134,6 +135,7 @@ internal sealed class TwitchClient
     {
         TwitchDiagnostics.Write("monitor-start");
         var seen = new HashSet<string>();
+        var badges = new TwitchBadges();
         var order = new Queue<string>();
         var forceRefresh = false;
         var awaitingValidation = false;
@@ -143,7 +145,8 @@ internal sealed class TwitchClient
             try
             {
                 var account = await AuthorizeAsync(forceRefresh);
-                await ListenAsync(account, AuthorizeAsync, status, setModeration, HandleNotification, ct);
+                await badges.RefreshAsync(account.Session, ct);
+                await ListenAsync(account, AuthorizeAsync, status, setModeration, HandleNotification, badges, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested &&
                 ex is HttpRequestException or WebSocketException or IOException or OperationCanceledException or JsonException)
@@ -233,7 +236,7 @@ internal sealed class TwitchClient
                         chat.GetProperty("badges").EnumerateArray()
                             .Any(badge => badge.GetProperty("set_id").GetString() == "moderator"),
                         chat.TryGetProperty("color", out var color) ? color.GetString() : null)
-                    { Parts = ChatMessagePart.Read(message) });
+                    { Parts = ChatMessagePart.Read(message), Badges = badges.Read(chat) });
                     break;
                 case ChatDeleteEvent when chat.GetProperty("message_id").GetString() is { Length: > 0 } deletedId:
                     Remember("chat:" + deletedId);
@@ -253,7 +256,7 @@ internal sealed class TwitchClient
 
     private static async Task ListenAsync(Account account, Func<bool, Task<Account>> authorize,
         Action<string> status, Action<TwitchModeration?> setModeration,
-        Action<string, string, string, JsonElement> notify, CancellationToken ct)
+        Action<string, string, string, JsonElement> notify, TwitchBadges badges, CancellationToken ct)
     {
         using var initial = await ConnectAsync(Gateway, ct);
         using var listening = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -274,13 +277,19 @@ internal sealed class TwitchClient
             status(Ui.F("Читаем чат twitch.tv/{0}", account.Login));
             setModeration(moderation);
             var nextCheck = DelayUntil(account.NextCheck, listening.Token);
+            var badgeCheck = Task.Delay(TimeSpan.FromMinutes(1), listening.Token);
             Task refreshRequested = moderation.RefreshRequested;
 
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
                 receive ??= ReceiveAsync(socket, timeout + 3, listening.Token);
-                await Task.WhenAny(receive, nextCheck, refreshRequested);
+                await Task.WhenAny(receive, nextCheck, refreshRequested, badgeCheck);
+                if (badgeCheck.IsCompleted)
+                {
+                    await badges.RefreshAsync(moderation, ct);
+                    badgeCheck = Task.Delay(TimeSpan.FromMinutes(1), listening.Token);
+                }
                 if (nextCheck.IsCompleted || refreshRequested.IsCompleted)
                 {
                     try

@@ -7,7 +7,8 @@ internal sealed record ChatTheme(string Font = "Segoe UI", int Size = 20, string
     string Name = "#BFA6FF", string Background = "#171322", int Opacity = 75, int Rows = 8, int Radius = 0, bool UseTwitchNameColor = true,
     bool HideExpiredMessages = false, int MessageTimeoutSeconds = 15, bool NewestAtTop = false,
     bool AnimateMessages = false, int MessageTransitionMs = 280, ObsMessageMotion? MessageMotion = null,
-    ObsMessageStyle? MessageStyle = null);
+    ObsMessageStyle? MessageStyle = null, bool ShowTwitchBadges = false, bool ChannelBadgesOnly = false,
+    bool ShowSystemBadges = false);
 
 internal sealed record ObsMessageStyle(bool Enabled = false, string Background = "#CC171322", int Radius = 8,
     int Padding = 8, string BorderColor = "#BFA6FF", int BorderWidth = 0);

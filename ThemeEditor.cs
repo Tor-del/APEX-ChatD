@@ -10,6 +10,9 @@ internal sealed class ThemeEditor : Grid
     private Grid fields;
     private readonly ComboBox font;
     private readonly CheckBox twitchNameColor;
+    private readonly CheckBox? twitchBadges;
+    private readonly ComboBox? badgeMode;
+    private readonly CheckBox? systemBadges;
     private readonly Slider size;
     private readonly TextBox text;
     private readonly TextBox name;
@@ -46,6 +49,32 @@ internal sealed class ThemeEditor : Grid
         twitchNameColor = new CheckBox { Content = Ui.T("Использовать цвет ника из Twitch"), IsChecked = theme.UseTwitchNameColor,
             Margin = new Thickness(0, 5, 0, 5) };
         AddRow("", twitchNameColor);
+        if (backgroundMedia is not null)
+        {
+            twitchBadges = new CheckBox { Content = Ui.T("Показывать значки Twitch"), IsChecked = theme.ShowTwitchBadges,
+                Margin = new Thickness(0, 5, 0, 5) };
+            AddRow("", twitchBadges);
+            badgeMode = new ComboBox { ItemsSource = new[] { Ui.T("Все"), Ui.T("Только значки канала") },
+                SelectedIndex = theme.ChannelBadgesOnly ? 1 : 0,
+                ToolTip = Ui.T("Значки канала: подписка и поддержка канала. Значки ролей включаются отдельно.") };
+            System.Windows.Automation.AutomationProperties.SetName(badgeMode, Ui.T("Значки Twitch"));
+            AddRow(Ui.T("Значки Twitch"), badgeMode, twitchBadges);
+            systemBadges = new CheckBox { Content = Ui.T("Также системные значки"), IsChecked = theme.ShowSystemBadges,
+                ToolTip = Ui.T("Модератор, владелец канала, VIP, художник и сотрудники Twitch."),
+                Margin = new Thickness(0, 5, 0, 5) };
+            AddRow("", systemBadges);
+            void UpdateBadgeOptions()
+            {
+                systemBadges.Visibility = twitchBadges.IsChecked == true && badgeMode.SelectedIndex == 1
+                    ? Visibility.Visible : Visibility.Collapsed;
+            }
+            UpdateBadgeOptions();
+            twitchBadges.Checked += (_, _) => { UpdateBadgeOptions(); NotifyChanged(); };
+            twitchBadges.Unchecked += (_, _) => { UpdateBadgeOptions(); NotifyChanged(); };
+            badgeMode.SelectionChanged += (_, _) => { UpdateBadgeOptions(); NotifyChanged(); };
+            systemBadges.Checked += (_, _) => NotifyChanged();
+            systemBadges.Unchecked += (_, _) => NotifyChanged();
+        }
         if (backgroundMedia is not null)
         {
             BeginSection("Фон сообщений");
@@ -151,7 +180,8 @@ internal sealed class ThemeEditor : Grid
             backdrop.ToString(), (int)Math.Round(backdrop.A * 100.0 / 255), (int)rows.Value,
             (int)(radius?.Value ?? 0), twitchNameColor.IsChecked == true, hideExpiredMessages.IsChecked == true,
             (int)messageTimeout.Value, direction.SelectedIndex == 0, hasEffects,
-            legacyTransitionDuration, motion, messageStyle);
+            legacyTransitionDuration, motion, messageStyle, twitchBadges?.IsChecked == true, badgeMode?.SelectedIndex == 1,
+            systemBadges?.IsChecked == true);
     }
 
     private void NotifyChanged()

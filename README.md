@@ -6,11 +6,25 @@ APEX Chatd is a Windows tray app for your Twitch chat. It can display chat in a 
 
 ## Install and update
 
+Update prompts appear only while the main application window has focus. When the app is minimized,
+hidden in the tray, or in the background, the prompt waits until you return to the application.
+
 Download either x64 installer from [GitHub Releases](https://github.com/Tor-del/APEX-ChatD/releases). The file ending in `-edge-tts-x64.exe` includes the optional Edge TTS plugin. To run without installing, extract the matching `APEX-Chatd-Portable-*.zip` and open `APEX Chatd.exe`. It includes the .NET runtime and offers an option to start minimized when you sign in to Windows. Your preferences and Twitch session are stored separately in `%LOCALAPPDATA%\TwitchChatAgent`.
 
 The GitHub installer includes the GitHub Updater plugin with automatic checks enabled by default. Select **Check for updates** on the **Updates** tab for a manual check. For an Inno Setup installation, **Install** downloads and verifies the update, closes APEX Chatd, and launches the new version after installation. **Remind me later** postpones the prompt for 24 hours. **Skip this version** hides automatic reminders for that version. A manual check still shows available updates.
 
 After an upgrade from 1.18.0 or later, **Roll back to the previous version** reinstalls the exact previous GitHub release and restarts the app. Your preferences and Twitch session are retained.
+
+### Twitch badges in OBS
+
+Under **OBS → Message style**, enable **Show Twitch badges** and choose **All** or
+**Channel badges only**. The latter includes subscriptions and channel support, while hiding
+global, event, and system badges. In this mode, **Also show system badges** (off by default)
+adds moderator, broadcaster, VIP, artist, and Twitch staff badges. **All** shows every badge regardless of this checkbox.
+Badges appear before usernames, scale with the text, and participate in OBS effects.
+Changes apply to visible messages without reloading the browser source. Badges are disabled
+by default, including when upgrading. Unavailable images are skipped. This setting only affects OBS.
+**Test message** includes local sample channel, system, and global badges to preview the options offline.
 
 ## Connect Twitch
 

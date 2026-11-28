@@ -41,14 +41,14 @@ export function chatTexture(chat) {
   function measure(row, rect) {
     const style = getComputedStyle(row);
     const key = [row.offsetWidth, style.padding, style.borderLeftWidth, font(style),
-      style.color, row.firstElementChild?.style.color, row.textContent].join("|");
+      style.color, row.querySelector('strong')?.style.color, row.textContent, ...Array.from(row.querySelectorAll('img'), image => image.src)].join("|");
     let entry = cache.get(row);
     if (entry?.key !== key) {
       entry = { key, runs: readRuns(row, rect) };
       cache.set(row, entry);
     }
     const images = [];
-    for (const image of row.querySelectorAll('img.emote')) {
+    for (const image of row.querySelectorAll('img.emote, img.badge')) {
       if (!image.complete || !image.naturalWidth || !image.naturalHeight) continue;
       const box = image.getBoundingClientRect();
       const fit = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);

@@ -14,14 +14,12 @@ internal sealed class UpdatePrompt : Window
     public UpdatePrompt(IPluginContext context, Version version, bool canInstall)
     {
         var owner = context.MainWindow;
-        var hasOwner = owner.IsVisible && owner.WindowState != WindowState.Minimized;
-        if (hasOwner) Owner = owner;
-        else Topmost = true;
+        Owner = owner;
         Title = Ui.T("Обновление APEX Chatd");
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        WindowStartupLocation = hasOwner ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "FluentPanel");
         SetResourceReference(ForegroundProperty, "FluentText");
         SourceInitialized += (_, _) => context.ApplyWindowTheme(this);

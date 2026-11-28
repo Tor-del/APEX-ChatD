@@ -131,6 +131,7 @@ internal sealed class ObsServer
           #background { position: fixed; inset: 0; visibility: hidden; }
           #chat { visibility: hidden; }
           .emote { display: inline-block; width: 1.35em; height: 1.35em; object-fit: contain; vertical-align: -.25em; }
+          .badge { display: inline-block; width: 1em; height: 1em; object-fit: contain; vertical-align: -.12em; margin-right: .2em; }
           .message { flex: none; overflow-wrap: anywhere; white-space: pre-wrap; margin-top: 4px;
                      background-color: var(--message-background, transparent);
                      border-radius: var(--message-radius, 0px); padding: var(--message-padding, 0px);
@@ -177,10 +178,32 @@ internal sealed class ObsServer
             const ordered = theme.newestAtTop ? [...messages].reverse() : messages;
             for (const message of ordered) {
               let row = existing.get(message.displayId);
+              const badgeKey = JSON.stringify(theme.showTwitchBadges
+                ? (message.badges ?? []).filter(badge => !theme.channelBadgesOnly ||
+                  (badge.isSystem ? theme.showSystemBadges : badge.isChannel)) : []);
+              if (row && row.dataset.badges !== badgeKey) {
+                if (next === row) next = row.nextElementSibling;
+                row.remove();
+                row = null;
+              }
               if (!row) {
                 row = document.createElement('div');
                 row.dataset.id = message.displayId;
                 row.className = 'message';
+                row.dataset.badges = badgeKey;
+                for (const badge of JSON.parse(badgeKey)) {
+                  const image = document.createElement('img');
+                  image.className = 'badge';
+                  image.alt = '';
+                  image.title = badge.title;
+                  image.crossOrigin = 'anonymous';
+                  image.addEventListener('error', () => {
+                    image.remove();
+                    row.dispatchEvent(new Event('obs-content-changed', { bubbles: true }));
+                  }, { once: true });
+                  image.src = badge.imageUrl;
+                  row.append(image);
+                }
                 const name = document.createElement('strong');
                 name.textContent = message.name + ': ';
                 row.append(name);
@@ -200,7 +223,7 @@ internal sealed class ObsServer
                 }
               }
 
-              row.firstElementChild.style.color = theme.useTwitchNameColor && twitchColor.test(message.nameColor)
+              row.querySelector('strong').style.color = theme.useTwitchNameColor && twitchColor.test(message.nameColor)
                 ? message.nameColor : cssColor(theme.name);
               if (row !== next) chat.insertBefore(row, next);
               next = row.nextElementSibling;
