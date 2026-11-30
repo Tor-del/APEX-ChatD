@@ -1,5 +1,10 @@
 # APEX ChatD
 
+[![Windows build](https://github.com/Tor-del/APEX-ChatD/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tor-del/APEX-ChatD/actions/workflows/ci.yml?query=branch%3Amain)
+[![Latest release](https://img.shields.io/github/v/release/Tor-del/APEX-ChatD)](https://github.com/Tor-del/APEX-ChatD/releases/latest)
+[![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/Tor-del/APEX-ChatD/releases/latest)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](TwitchChatAgent.csproj)
+
 [Русская документация](README.ru.md) · [Windows x64 installer](https://github.com/Tor-del/APEX-ChatD/releases/latest)
 
 APEX Chatd is a Windows tray app for your Twitch chat. It can display chat in a desktop overlay, publish a local browser source for OBS, and read messages aloud.

@@ -1,5 +1,10 @@
 # APEX ChatD
 
+[![Сборка Windows](https://github.com/Tor-del/APEX-ChatD/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tor-del/APEX-ChatD/actions/workflows/ci.yml?query=branch%3Amain)
+[![Последний релиз](https://img.shields.io/github/v/release/Tor-del/APEX-ChatD)](https://github.com/Tor-del/APEX-ChatD/releases/latest)
+[![Платформа: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://github.com/Tor-del/APEX-ChatD/releases/latest)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](TwitchChatAgent.csproj)
+
 [English documentation](README.md)
 
 Приложение в трее Windows для чтения чата своего Twitch-канала. Настройки рабочего оверлея, страницы OBS и озвучивания независимы.
