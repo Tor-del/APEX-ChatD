@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using ScreenReader.Speech;
 using TwitchChatAgent;
 
 const string Endpoint = "https://tts.example/proxy/v1/audio/speech?api-version=test";
@@ -91,6 +93,69 @@ using (var http = new HttpClient(new Handler(async (request, ct) =>
 }
 
 Console.WriteLine("Compatible TTS catalog checks passed: URLs, models, voices, formats, authentication, fallback, errors, cancellation.");
+
+foreach (var (language, expected) in new (string, string?)[]
+{
+    ("", null), ("  ", null), ("en", "en"), (" pt-BR ", "pt-BR"), ("Russian", "Russian")
+})
+{
+    using var http = new HttpClient(new Handler(async (request, ct) =>
+    {
+        using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+        var json = body.RootElement;
+        var hasLanguage = json.TryGetProperty("language", out var value);
+        Check(expected is null ? !hasLanguage : hasLanguage && value.GetString() == expected, "Optional speech language");
+        Check(request.Method == HttpMethod.Post && json.GetProperty("model").GetString() == "tts-1" &&
+            json.GetProperty("input").GetString() == "Hello" && json.GetProperty("voice").GetString() == "alloy" &&
+            json.GetProperty("response_format").GetString() == "mp3" && json.GetProperty("speed").GetDouble() == 1.25,
+            "Compatible speech request");
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) };
+    }));
+    using var client = new OpenAiSpeechClient(new(Endpoint, "tts-1", ""), http);
+    await foreach (var chunk in client.StreamAsync(new("Hello", "alloy", language, 25), default))
+        Check(chunk.Length == 1, "Compatible speech response");
+}
+
+Console.WriteLine("Compatible TTS speech request checks passed: language presets, manual values and omission.");
+
+const string AdditionalParameters = """
+    {
+      "instructions": "Speak slowly",
+      "maxTokens": 128,
+      "stream": false,
+      "seed": null,
+      "sampling": { "temperature": 0.6 },
+      "stops": [".", "!"]
+    }
+    """;
+using (var http = new HttpClient(new Handler(async (request, ct) =>
+{
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+    using var additional = JsonDocument.Parse(AdditionalParameters);
+    var json = body.RootElement;
+    foreach (var parameter in additional.RootElement.EnumerateObject())
+        Check(JsonElement.DeepEquals(json.GetProperty(parameter.Name), parameter.Value), $"Preserved JSON value for {parameter.Name}");
+    Check(json.GetProperty("input").GetString() == "Hello" && json.GetProperty("language").GetString() == "en",
+        "Standard fields are sent alongside additional fields");
+    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) };
+})))
+{
+    OpenAiSpeechClient.ValidateAdditionalParameters(AdditionalParameters);
+    using var client = new OpenAiSpeechClient(new(Endpoint, "tts-1", "") { AdditionalParametersJson = AdditionalParameters }, http);
+    await foreach (var chunk in client.StreamAsync(new("Hello", "alloy", "en", 0), default))
+        Check(chunk.Length == 1, "Compatible speech with additional fields");
+}
+
+foreach (var json in new[] { "{", "[]", "null", """{"VOICE":"override"}""", """{"language":"en"}""", """{"seed":1,"seed":2}""" })
+{
+    await Throws<ArgumentException>(() =>
+    {
+        OpenAiSpeechClient.ValidateAdditionalParameters(json);
+        return Task.CompletedTask;
+    });
+}
+
+Console.WriteLine("Compatible TTS special parameter checks passed: JSON types, top-level merge and validation.");
 
 static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
 {

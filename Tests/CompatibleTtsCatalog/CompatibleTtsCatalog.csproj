@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../CompatibleTtsCatalog.cs" Link="CompatibleTtsCatalog.cs" />
+    <ProjectReference Include="../../Vendor/ScreenReader.Speech/ScreenReader.Speech.csproj" />
   </ItemGroup>
 </Project>
