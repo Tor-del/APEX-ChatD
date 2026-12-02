@@ -276,9 +276,12 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
         else if (profile.Provider == SpeechProvider.Compatible)
         {
             using var client = new OpenAiSpeechClient(
-                new(profile.Endpoint, profile.Model, profile.ReadApiKey(), profile.Format), compatibleHttp);
+                new(profile.Endpoint, profile.Model, profile.ReadApiKey(), profile.Format)
+                {
+                    AdditionalParametersJson = profile.AdditionalParametersEnabled ? profile.AdditionalParametersJson : null
+                }, compatibleHttp);
             format = client.AudioFormat;
-            var request = new SpeechRequest(text, profile.Voice, "", profile.Rate);
+            var request = new SpeechRequest(text, profile.Voice, profile.Language, profile.Rate);
             await foreach (var chunk in client.StreamAsync(request, synthesisCt))
                 await bytes.WriteAsync(chunk, synthesisCt);
         }

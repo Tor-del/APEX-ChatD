@@ -13,6 +13,7 @@ internal partial class SpeechVoiceEditor : Window
 {
     private sealed record ProviderChoice(string Name, SpeechProvider BuiltIn, string? Id = null, PluginSpeech? Plugin = null);
     private sealed record VoiceLanguage(string Code, string Name);
+    private static readonly string[] Qwen3TtsLanguages = ["zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it"];
     private readonly CancellationTokenSource catalogLifetime = new();
     private readonly HttpClient catalogHttp = new(new SocketsHttpHandler
     {
@@ -78,7 +79,12 @@ internal partial class SpeechVoiceEditor : Window
             TtsVoicesEndpoint.Text = profile.VoicesEndpoint;
             TtsModel.Text = profile.Model;
             TtsVoice.Text = profile.Provider == SpeechProvider.Compatible ? profile.Voice : "alloy";
+            TtsLanguage.ItemsSource = Qwen3TtsLanguages.Select(code => new VoiceLanguage(code, LanguageName(code)))
+                .OrderBy(item => item.Name).ToArray();
+            TtsLanguage.Text = profile.Provider == SpeechProvider.Compatible ? profile.Language ?? "" : "";
             TtsFormat.SelectedIndex = profile.Format == SpeechAudioFormat.Wave ? 1 : 0;
+            TtsAdditionalParametersEnabled.IsChecked = profile.AdditionalParametersEnabled;
+            TtsAdditionalParametersJson.Text = profile.AdditionalParametersJson ?? "";
             TtsApiKey.Clear();
             ElevenLabsModel.ItemsSource = new[] { ElevenLabsSpeechClient.DefaultModel, "eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_v3" };
             ElevenLabsModel.Text = profile.Provider == SpeechProvider.ElevenLabs ? profile.Model : ElevenLabsSpeechClient.DefaultModel;
@@ -178,6 +184,7 @@ internal partial class SpeechVoiceEditor : Window
         {
             var choice = SelectedProvider;
             var provider = choice.BuiltIn;
+            var compatible = choice.Id is null && provider == SpeechProvider.Compatible;
             var endpoint = TtsEndpoint.Text.Trim();
             var model = provider == SpeechProvider.ElevenLabs ? ElevenLabsModel.Text.Trim() : CatalogSelection(TtsModel);
             var (voice, language, display) = choice.Id is not null
@@ -185,7 +192,7 @@ internal partial class SpeechVoiceEditor : Window
                 : provider switch
             {
                 SpeechProvider.Windows when WindowsVoice.SelectedItem is VoiceInformation windows => (windows.Id, windows.Language, windows.DisplayName),
-                SpeechProvider.Compatible => (CatalogSelection(TtsVoice), "", (TtsVoice.SelectedItem as CompatibleTtsCatalog.Entry)?.Name ?? CatalogSelection(TtsVoice)),
+                SpeechProvider.Compatible => (CatalogSelection(TtsVoice), TtsLanguage.Text.Trim(), (TtsVoice.SelectedItem as CompatibleTtsCatalog.Entry)?.Name ?? CatalogSelection(TtsVoice)),
                 SpeechProvider.ElevenLabs => (ReadElevenLabsVoiceId(), "", (ElevenLabsVoice.SelectedItem as ElevenLabsSpeechClient.Voice)?.Name ?? ReadElevenLabsVoiceId()),
                 _ => ("", "", "")
             };
@@ -194,7 +201,7 @@ internal partial class SpeechVoiceEditor : Window
                 VoiceProfileStatus.Text = Ui.T("Выберите или укажите голос.");
                 return null;
             }
-            if (choice.Id is null && provider == SpeechProvider.Compatible &&
+            if (compatible &&
                 (!Uri.TryCreate(endpoint, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https") || string.IsNullOrWhiteSpace(model)))
             {
                 VoiceProfileStatus.Text = Ui.T("Укажите HTTP(S)-адрес и модель TTS.");
@@ -206,12 +213,28 @@ internal partial class SpeechVoiceEditor : Window
                 VoiceProfileStatus.Text = Ui.Translate("Введите ключ API и модель ElevenLabs.", "Enter the ElevenLabs API key and model.");
                 return null;
             }
+            var additionalParametersEnabled = compatible && TtsAdditionalParametersEnabled.IsChecked == true;
+            var additionalParametersJson = compatible ? TtsAdditionalParametersJson.Text : "";
+            if (additionalParametersEnabled)
+            {
+                try
+                {
+                    OpenAiSpeechClient.ValidateAdditionalParameters(additionalParametersJson);
+                }
+                catch (ArgumentException ex)
+                {
+                    VoiceProfileStatus.Text = ex.Message;
+                    TtsAdditionalParametersJson.Focus();
+                    return null;
+                }
+            }
             return draft with
             {
                 Name = string.IsNullOrWhiteSpace(VoiceProfileName.Text) ? display : VoiceProfileName.Text.Trim(),
                 Provider = provider, PluginProviderId = choice.Id, Voice = voice, Language = language,
                 ProviderOptions = choice.Id is null ? "" : PluginOptions.Text,
                 Endpoint = endpoint, Model = model, VoicesEndpoint = TtsVoicesEndpoint.Text.Trim(),
+                AdditionalParametersEnabled = additionalParametersEnabled, AdditionalParametersJson = additionalParametersJson,
                 Format = provider != SpeechProvider.ElevenLabs && TtsFormat.SelectedIndex == 1 ? SpeechAudioFormat.Wave : SpeechAudioFormat.Mp3,
                 ProtectedApiKey = choice.Id is not null ? "" : provider switch
                 {

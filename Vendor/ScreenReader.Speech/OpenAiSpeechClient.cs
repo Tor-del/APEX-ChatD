@@ -1,13 +1,21 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace ScreenReader.Speech;
 
-public sealed record OpenAiSpeechOptions(string Endpoint,string Model,string ApiKey,SpeechAudioFormat Format=SpeechAudioFormat.Mp3);
+public sealed record OpenAiSpeechOptions(string Endpoint,string Model,string ApiKey,SpeechAudioFormat Format=SpeechAudioFormat.Mp3)
+{
+    public string? AdditionalParametersJson { get; init; }
+}
 
 public sealed class OpenAiSpeechClient : ISpeechProvider,IDisposable
 {
+    private static readonly HashSet<string> StandardParameters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "model", "input", "voice", "response_format", "speed", "language"
+    };
     private readonly OpenAiSpeechOptions options;
     private readonly HttpClient http;
     private readonly bool ownsClient;
@@ -26,6 +34,44 @@ public sealed class OpenAiSpeechClient : ISpeechProvider,IDisposable
         if (string.IsNullOrWhiteSpace(options.Model)) throw new ArgumentException(SpeechText.Get("tts.model","Укажите модель TTS-сервера.","Enter the TTS server model."));
         if (!Enum.IsDefined(options.Format)) throw new ArgumentException(SpeechText.Get("tts.format","Неизвестный формат аудио.","Unknown audio format."));
     }
+
+    public static void ValidateAdditionalParameters(string? json) => ReadAdditionalParameters(json);
+
+    private static Dictionary<string, object> ReadAdditionalParameters(string? json)
+    {
+        var parameters = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(json)) return parameters;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException(SpeechText.Get("tts.extra.object",
+                    "Введите специальные параметры в виде объекта JSON в фигурных скобках.",
+                    "Enter special parameters as a JSON object in braces."));
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (StandardParameters.Contains(property.Name))
+                    throw new ArgumentException(SpeechText.Get("tts.extra.standard",
+                        "Параметр «{0}» задаётся в настройках голоса.",
+                        "Set the '{0}' parameter in the voice settings.", property.Name));
+                if (!parameters.TryAdd(property.Name, property.Value.Clone()))
+                    throw new ArgumentException(SpeechText.Get("tts.extra.duplicate",
+                        "Специальный параметр «{0}» указан несколько раз.",
+                        "Special parameter '{0}' appears more than once.", property.Name));
+            }
+        }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException(SpeechText.Get("tts.extra.invalid",
+                "Проверьте синтаксис JSON специальных параметров в строке {0}.",
+                "Check the special parameters JSON syntax on line {0}.", (ex.LineNumber ?? 0) + 1), ex);
+        }
+
+        return parameters;
+    }
+
     // There is no universal voice-list endpoint in the compatible speech API.
     public Task<IReadOnlyList<SpeechVoice>> GetVoicesAsync(CancellationToken cancellationToken)=>Task.FromResult<IReadOnlyList<SpeechVoice>>([]);
     public async IAsyncEnumerable<byte[]> StreamAsync(SpeechRequest request,[EnumeratorCancellation] CancellationToken cancellationToken)
@@ -36,7 +82,14 @@ public sealed class OpenAiSpeechClient : ISpeechProvider,IDisposable
         if (request.Text.Length>4096) throw new ArgumentException(SpeechText.Get("tts.limit","Для OpenAI-совместимого TTS выберите фрагмент до 4096 символов.","Select up to 4096 characters for the OpenAI-compatible TTS server."));
         using var message=new HttpRequestMessage(HttpMethod.Post,options.Endpoint);
         if (!string.IsNullOrWhiteSpace(options.ApiKey)) message.Headers.Authorization=new AuthenticationHeaderValue("Bearer",options.ApiKey);
-        message.Content=JsonContent.Create(new { model=options.Model,input=request.Text,voice=request.Voice,response_format=options.Format==SpeechAudioFormat.Mp3 ? "mp3" : "wav",speed=1+request.RatePercent/100.0 });
+        var parameters = ReadAdditionalParameters(options.AdditionalParametersJson);
+        parameters.Add("model", options.Model);
+        parameters.Add("input", request.Text);
+        parameters.Add("voice", request.Voice);
+        parameters.Add("response_format", options.Format == SpeechAudioFormat.Mp3 ? "mp3" : "wav");
+        parameters.Add("speed", 1 + request.RatePercent / 100.0);
+        if (!string.IsNullOrWhiteSpace(request.Language)) parameters.Add("language", request.Language.Trim());
+        message.Content = JsonContent.Create(parameters);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         using var response=await http.SendAsync(message,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);

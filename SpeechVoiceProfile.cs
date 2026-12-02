@@ -22,6 +22,8 @@ internal sealed record SpeechVoiceProfile
     public string Language { get; init; } = "";
     public string Endpoint { get; init; } = "http://127.0.0.1:5050/v1/audio/speech";
     public string VoicesEndpoint { get; init; } = "";
+    public bool AdditionalParametersEnabled { get; init; }
+    public string AdditionalParametersJson { get; init; } = "";
     public string Model { get; init; } = "tts-1";
     public SpeechAudioFormat Format { get; init; } = SpeechAudioFormat.Mp3;
     public string ProtectedApiKey { get; init; } = "";

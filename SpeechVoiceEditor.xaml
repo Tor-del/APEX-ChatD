@@ -6,6 +6,9 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource FluentBackdrop}" Foreground="{DynamicResource FluentText}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BooleanToVisibility"/>
+  </Window.Resources>
   <DockPanel Margin="20">
     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <Label Content="{local:Ui SpeechSampleText}" Target="{Binding ElementName=SpeechSample}"
@@ -76,11 +79,21 @@
         <TextBlock x:Name="TtsVoicesStatus" TextWrapping="Wrap" Margin="0,6,0,0"/>
         <TextBlock Text="{local:Ui TtsVoicesEndpoint}" Margin="0,10,0,4"/>
         <TextBox x:Name="TtsVoicesEndpoint" AutomationProperties.Name="{local:Ui TtsVoicesEndpoint}"/>
+        <TextBlock Text="{local:Ui TtsLanguage}" Margin="0,10,0,4"/>
+        <ComboBox x:Name="TtsLanguage" IsEditable="True" DisplayMemberPath="Name" TextSearch.TextPath="Code"
+                  AutomationProperties.Name="{local:Ui TtsLanguage}"/>
         <TextBlock Text="{local:Ui TtsFormat}" Margin="0,10,0,4"/>
         <ComboBox x:Name="TtsFormat">
           <ComboBoxItem Content="MP3"/>
           <ComboBoxItem Content="WAV"/>
         </ComboBox>
+        <CheckBox x:Name="TtsAdditionalParametersEnabled" Content="{local:Ui TtsAdditionalParametersEnabled}" Margin="0,10,0,0"/>
+        <StackPanel Visibility="{Binding IsChecked, ElementName=TtsAdditionalParametersEnabled, Converter={StaticResource BooleanToVisibility}}">
+          <TextBlock Text="{local:Ui TtsAdditionalParametersJson}" Margin="0,8,0,4"/>
+          <TextBox x:Name="TtsAdditionalParametersJson" AcceptsReturn="True" TextWrapping="Wrap" MinLines="4" MaxLines="8"
+                   VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                   AutomationProperties.Name="{local:Ui TtsAdditionalParametersJson}"/>
+        </StackPanel>
       </StackPanel>
       <DockPanel Margin="0,14,0,4">
         <TextBlock DockPanel.Dock="Left" Text="{local:Ui Speed}" Width="150" VerticalAlignment="Center"/>
