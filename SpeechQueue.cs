@@ -9,9 +9,11 @@ namespace TwitchChatAgent;
 
 internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Action<string> status, Action voiceAssignmentsChanged)
 {
-    private static readonly TimeSpan RetryLimit = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan VoiceCooldown = TimeSpan.FromSeconds(20);
     private readonly Queue<ChatMessage> pending = new();
+    private readonly Dictionary<Guid, long> retryVoiceAfter = [];
     private static readonly HttpClient compatibleHttp = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -19,6 +21,7 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
     }) { Timeout = Timeout.InfiniteTimeSpan };
     private CancellationTokenSource? current;
     private ChatMessage? currentMessage;
+    private Guid? currentVoiceId;
     private IWavePlayer? output;
     private bool running;
     private bool paused;
@@ -26,12 +29,15 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
     private bool enabled;
     private string? lastError;
     private Settings options = new();
+    private SpeechVoiceProfile[] randomVoices = [];
 
     public int Count => pending.Count;
     public bool Paused => paused;
+    public bool IsEnabled => enabled;
 
     public bool IsVoiceAvailable(SpeechVoiceProfile profile) => profile.ExtensionProviderId is not { } id || findProvider(id) is not null;
     public bool CanUseVoice(SpeechVoiceProfile profile) => profile.Enabled && IsVoiceAvailable(profile);
+    public bool CanChooseVoiceAtRandom(SpeechVoiceProfile profile) => profile.IncludeInRandomSelection && CanUseVoice(profile);
 
     public async Task PreviewAsync(string text, SpeechVoiceProfile profile, CancellationToken ct)
     {
@@ -54,15 +60,23 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
         }
     }
 
-    private SpeechVoiceProfile ChooseVoice(ChatMessage message)
+    private SpeechVoiceProfile? FindAssignedVoice(ChatMessage message)
     {
-        var voices = options.SpeechVoices;
         if (options.PinSpeechVoice && message.UserId is { Length: > 0 } userId &&
-            options.SpeechVoiceAssignments.TryGetValue(userId, out var assignment) &&
-            Array.Find(voices, voice => voice.Id == assignment.VoiceId) is { } pinned)
-            return pinned;
+            options.SpeechVoiceAssignments.TryGetValue(userId, out var assignment))
+            return Array.Find(options.SpeechVoices, voice => voice.Id == assignment.VoiceId);
 
-        return voices[Random.Shared.Next(voices.Length)];
+        return null;
+    }
+
+    private bool IsReady(SpeechVoiceProfile voice, HashSet<Guid>? attempted = null) =>
+        (attempted is null || !attempted.Contains(voice.Id)) &&
+        (!retryVoiceAfter.TryGetValue(voice.Id, out var retryAfter) || Environment.TickCount64 >= retryAfter);
+
+    private SpeechVoiceProfile? PickRandomVoice(HashSet<Guid>? attempted = null)
+    {
+        var candidates = randomVoices.Where(voice => IsReady(voice, attempted)).ToArray();
+        return candidates.Length == 0 ? null : candidates[Random.Shared.Next(candidates.Length)];
     }
 
     private void AssignVoiceToUser(ChatMessage message)
@@ -77,31 +91,38 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
                 return;
             assignments[userId] = existing with { Name = message.Name };
         }
-        else
+        else if (PickRandomVoice() is { } voice)
         {
-            var voices = options.SpeechVoices;
-            assignments[userId] = new(message.Name, voices[Random.Shared.Next(voices.Length)].Id);
+            assignments[userId] = new(message.Name, voice.Id);
         }
+        else return;
         voiceAssignmentsChanged();
     }
 
     public void Configure(Settings settings)
     {
-        options = settings with { SpeechVoices = settings.SpeechVoices.Where(CanUseVoice).ToArray() };
+        var usableVoices = settings.SpeechVoices.Where(CanUseVoice).ToArray();
+        foreach (var id in retryVoiceAfter.Keys)
+            if (Array.Find(usableVoices, voice => voice.Id == id) != Array.Find(options.SpeechVoices, voice => voice.Id == id))
+                retryVoiceAfter.Remove(id);
+        options = settings with { SpeechVoices = usableVoices };
+        randomVoices = options.SpeechVoices.Where(voice => voice.IncludeInRandomSelection).ToArray();
         lastError = null;
-        enabled = settings.Speech && options.SpeechVoices.Length > 0;
+        enabled = settings.Speech && (randomVoices.Length > 0 || (options.PinSpeechVoice && options.SpeechVoices.Length > 0));
         if (!enabled)
         {
             pending.Clear();
             Skip();
             paused = false;
         }
+        else if (currentVoiceId is { } id && !options.SpeechVoices.Any(voice => voice.Id == id))
+            Skip();
         Report();
     }
 
     public void Add(ChatMessage message)
     {
-        if (!enabled)
+        if (!enabled || (randomVoices.Length == 0 && FindAssignedVoice(message) is null))
             return;
         var filter = options.SpeechFilter;
         if (filter.Enabled)
@@ -187,6 +208,7 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
                 {
                     current = null;
                     currentMessage = null;
+                    currentVoiceId = null;
                 }
             }
         }
@@ -199,58 +221,68 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
 
     private async Task SpeakWithRetryAsync(ChatMessage message, CancellationToken ct)
     {
-        using var retryWindow = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        retryWindow.CancelAfter(RetryLimit);
-        Guid? selectedVoice = null;
+        var attempted = new HashSet<Guid>();
+        SpeechVoiceProfile? firstFailure = null;
         string? error = null;
-        try
+        for (var attempt = 0; attempt < (options.RetrySpeech ? 3 : 2); attempt++)
         {
-            do
+            await WaitForPlaybackAsync(ct);
+            var currentOptions = options;
+            var assigned = FindAssignedVoice(message);
+            var voice = assigned is not null && IsReady(assigned, attempted) ? assigned : PickRandomVoice(attempted);
+            if (voice is null && attempt == 1 && currentOptions.RetrySpeech && firstFailure is { } retry &&
+                (assigned == retry || randomVoices.Contains(retry)))
             {
-                ct.ThrowIfCancellationRequested();
-                var currentOptions = options;
-                if (currentOptions.SpeechVoices.Length == 0)
-                    return;
-                var synthesisCt = currentOptions.RetrySpeech ? retryWindow.Token : ct;
-                try
-                {
-                    var voice = Array.Find(currentOptions.SpeechVoices, profile => profile.Id == selectedVoice) ?? ChooseVoice(message);
-                    selectedVoice = voice.Id;
-                    var text = message.Text;
-                    if (currentOptions.ReadName && SpeechTextFilter.CleanForSpeech(message.Name) is { Length: > 0 } name)
-                    {
-                        var phrase = SpeechTextFilter.CleanForSpeech(currentOptions.ReadNamePhrase);
-                        text = phrase.Length == 0 ? $"{name}: {text}" : $"{name} {phrase} {text}";
-                    }
-                    await PlaySpeechAsync(text, currentOptions, voice, ct, synthesisCt);
-                    lastError = null;
-                    Report();
-                    return;
-                }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
-                {
-                    error = ex is OperationCanceledException && synthesisCt.IsCancellationRequested
-                        ? Ui.T("Истекла минута на озвучивание сообщения.") : ex.Message;
-                }
+                await Task.Delay(RetryDelay, ct);
+                await WaitForPlaybackAsync(ct);
+                currentOptions = options;
+                if (currentOptions.RetrySpeech && (FindAssignedVoice(message) == retry || randomVoices.Contains(retry)))
+                    voice = retry;
+            }
+            if (voice is null) break;
 
-                if (!options.RetrySpeech || retryWindow.IsCancellationRequested)
-                    break;
-                lastError = Ui.F("{0} · Повторяем через 5 секунд", error);
+            attempted.Add(voice.Id);
+            currentVoiceId = voice.Id;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(AttemptTimeout);
+            var playbackStarted = false;
+            try
+            {
+                var text = message.Text;
+                if (currentOptions.ReadName && SpeechTextFilter.CleanForSpeech(message.Name) is { Length: > 0 } name)
+                {
+                    var phrase = SpeechTextFilter.CleanForSpeech(currentOptions.ReadNamePhrase);
+                    text = phrase.Length == 0 ? $"{name}: {text}" : $"{name} {phrase} {text}";
+                }
+                await PlaySpeechAsync(text, currentOptions, voice, ct, timeout.Token, onPlaybackReady: () => playbackStarted = true);
+                retryVoiceAfter.Remove(voice.Id);
+                lastError = null;
                 Report();
-
-                await Task.Delay(RetryDelay, retryWindow.Token);
-                while ((paused || previewing) && options.RetrySpeech)
-                    await Task.Delay(200, retryWindow.Token);
-            } while (options.RetrySpeech && !retryWindow.IsCancellationRequested);
+                return;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                error = ex is OperationCanceledException && timeout.IsCancellationRequested
+                    ? Ui.XamlText("SpeechAttemptTimedOut") : ex.Message;
+                if (playbackStarted) break;
+                firstFailure ??= voice;
+                retryVoiceAfter[voice.Id] = Environment.TickCount64 + (long)VoiceCooldown.TotalMilliseconds;
+            }
         }
-        catch (OperationCanceledException) when (retryWindow.IsCancellationRequested && !ct.IsCancellationRequested) { }
 
-        lastError = error;
+        lastError = Ui.F("Сообщение пропущено ({0})", error ?? Ui.XamlText("NoReadySpeechVoices"));
         Report();
     }
 
+    private async Task WaitForPlaybackAsync(CancellationToken ct)
+    {
+        while (paused || previewing)
+            await Task.Delay(200, ct);
+        ct.ThrowIfCancellationRequested();
+    }
+
     private async Task PlaySpeechAsync(string text, Settings settings, SpeechVoiceProfile profile, CancellationToken ct,
-        CancellationToken synthesisCt, bool preview = false)
+        CancellationToken synthesisCt, bool preview = false, Action? onPlaybackReady = null)
     {
         synthesisCt.ThrowIfCancellationRequested();
         using var bytes = new MemoryStream();
@@ -259,7 +291,7 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
         {
             var provider = findProvider(id) ?? throw new InvalidOperationException(Ui.T("Провайдер недоступен."));
             var request = new ApexChatd.Plugins.SpeechRequest(text, profile.Voice, profile.Language, profile.Rate, profile.ProviderOptions);
-            var result = await provider.SynthesizeAsync(request, bytes, synthesisCt);
+            var result = await provider.SynthesizeAsync(request, bytes, synthesisCt).WaitAsync(synthesisCt);
             format = result switch
             {
                 ApexChatd.Plugins.AudioFormat.Wave => SpeechAudioFormat.Wave,
@@ -308,6 +340,7 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
             ? await Task.Run(() => SpeechVoiceTransform.Apply(ApplyEffect(), pitch, formant, synthesisCt), synthesisCt)
             : ApplyEffect();
         synthesisCt.ThrowIfCancellationRequested();
+        onPlaybackReady?.Invoke();
         using var device = AudioOutputDevices.Resolve(settings.AudioOutputId);
         using var player = new WasapiOut(device, AudioClientShareMode.Shared, true, 100);
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using PluginSpeech = ApexChatd.Plugins.SpeechProvider;
@@ -8,10 +10,20 @@ namespace TwitchChatAgent;
 
 public partial class MainWindow
 {
-    private sealed class VoiceListItem(SpeechVoiceProfile profile, string label)
+    private sealed class VoiceListItem(SpeechVoiceProfile profile, string label) : INotifyPropertyChanged
     {
-        public SpeechVoiceProfile Profile { get; set; } = profile;
+        private SpeechVoiceProfile currentProfile = profile;
+        public SpeechVoiceProfile Profile
+        {
+            get => currentProfile;
+            set
+            {
+                currentProfile = value;
+                PropertyChanged?.Invoke(this, new(nameof(Profile)));
+            }
+        }
         public string Label { get; } = label;
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
     private sealed record VoiceAssignmentItem(string UserId, string Name, Guid VoiceId, string VoiceLabel);
 
@@ -24,7 +36,12 @@ public partial class MainWindow
         MissingSpeechVoiceWarning.Visibility = HasMissingSpeechVoice ? Visibility.Visible : Visibility.Collapsed;
         AddRandomEdgeVoiceButton.Visibility = EdgeProvider is not null && !settings.SpeechVoices.Any(IsVoiceAvailable)
             ? Visibility.Visible : Visibility.Collapsed;
-        VoiceProfilesHint.Visibility = settings.SpeechVoices.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        VoiceProfilesHint.Text = settings.SpeechVoices.Length == 0 ? Ui.T("Добавьте голос, чтобы начать озвучивание.")
+            : settings.SpeechVoices.Any(speech.CanChooseVoiceAtRandom) ? ""
+            : settings.SpeechVoices.Any(voice => voice.Enabled && voice.IncludeInRandomSelection)
+                ? Ui.XamlText("UnavailableRandomVoiceProviders")
+                : Ui.XamlText("NoRandomSpeechVoices");
+        VoiceProfilesHint.Visibility = VoiceProfilesHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OpenVoicesClicked(object sender, RoutedEventArgs e) => VoicesTab.IsSelected = true;
@@ -56,7 +73,6 @@ public partial class MainWindow
         VoiceProfilesList.SelectedItem = items.FirstOrDefault(item => item.Profile.Id == selected);
         UpdateVoiceProfileButtons();
         UpdateMissingSpeechVoiceWarning();
-        VoiceProfilesHint.Text = Ui.T("Добавьте голос, чтобы начать озвучивание.");
         RefreshVoiceAssignmentChoices();
     }
 
@@ -141,8 +157,11 @@ public partial class MainWindow
 
     private void UpdateVoiceProfileButtons()
     {
-        var selected = VoiceProfilesList.SelectedItem as VoiceListItem;
-        EditVoiceProfileButton.IsEnabled = RemoveVoiceProfile.IsEnabled = selected is not null;
+        var profile = (VoiceProfilesList.SelectedItem as VoiceListItem)?.Profile;
+        EditVoiceProfileButton.IsEnabled = RemoveVoiceProfile.IsEnabled = ToggleVoiceProfileButton.IsEnabled = profile is not null;
+        ToggleVoiceProfileButton.Content = Ui.XamlText(profile?.Enabled == true ? "DisableSpeechVoice" : "EnableSpeechVoice");
+        ToggleRandomVoiceButton.IsEnabled = profile?.Enabled == true;
+        ToggleRandomVoiceButton.Content = Ui.XamlText(profile?.IncludeInRandomSelection == true ? "SpeechVoiceRandom" : "SpeechVoiceNotRandom");
     }
 
     private void VoiceProfileDoubleClicked(object sender, MouseButtonEventArgs e)
@@ -152,7 +171,7 @@ public partial class MainWindow
             return;
         for (var element = source; element is Visual; element = VisualTreeHelper.GetParent(element))
         {
-            if (element is CheckBox) return;
+            if (element is ToggleButton) return;
             if (element is ListBoxItem) break;
         }
         e.Handled = true;
@@ -169,11 +188,36 @@ public partial class MainWindow
 
     private void VoiceProfileToggled(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { DataContext: VoiceListItem item } checkBox)
-            return;
-        item.Profile = item.Profile with { Enabled = checkBox.IsChecked == true };
-        settings.SpeechVoices = settings.SpeechVoices.Select(voice => voice.Id == item.Profile.Id ? item.Profile : voice).ToArray();
-        RefreshVoiceAssignmentChoices();
+        if (sender is CheckBox { DataContext: VoiceListItem item } checkBox)
+            UpdateVoiceProfileUsage(item, item.Profile with { Enabled = checkBox.IsChecked == true });
+    }
+
+    private void VoiceRandomSelectionToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton { DataContext: VoiceListItem item } button)
+            UpdateVoiceProfileUsage(item, item.Profile with { IncludeInRandomSelection = button.IsChecked == true });
+    }
+
+    private void ToggleSelectedVoiceProfileClicked(object sender, RoutedEventArgs e)
+    {
+        if (VoiceProfilesList.SelectedItem is VoiceListItem item)
+            UpdateVoiceProfileUsage(item, item.Profile with { Enabled = !item.Profile.Enabled });
+    }
+
+    private void ToggleSelectedRandomVoiceClicked(object sender, RoutedEventArgs e)
+    {
+        if (VoiceProfilesList.SelectedItem is VoiceListItem { Profile.Enabled: true } item)
+            UpdateVoiceProfileUsage(item, item.Profile with { IncludeInRandomSelection = !item.Profile.IncludeInRandomSelection });
+    }
+
+    private void UpdateVoiceProfileUsage(VoiceListItem item, SpeechVoiceProfile profile)
+    {
+        var enabledChanged = item.Profile.Enabled != profile.Enabled;
+        item.Profile = profile;
+        settings.SpeechVoices = settings.SpeechVoices.Select(voice => voice.Id == profile.Id ? profile : voice).ToArray();
+        if (enabledChanged)
+            RefreshVoiceAssignmentChoices();
+        UpdateVoiceProfileButtons();
         UpdateSpeechSettings();
     }
 

@@ -53,7 +53,7 @@ Use **Refresh Twitch permissions** if you previously connected without moderatio
 
 ## Speech and controls
 
-Add voice profiles using Windows voices, ElevenLabs, an OpenAI-compatible speech endpoint, or a TTS plugin. The installer with Edge TTS offers it as an optional plugin, selected by default. The [Edge TTS releases](https://github.com/Tor-del/APEX-ChatD-Plugin-EdgeTTS/releases/latest) also provide a separately installable ZIP. Double-click a profile or select **Edit** to open its settings. Use the checkboxes to enable or disable profiles. Speech uses the only enabled voice with an available provider, picks one at random for each message when there are several, and pauses reading new messages when there are none.
+Add voice profiles using Windows voices, ElevenLabs, an OpenAI-compatible speech endpoint, or a TTS plugin. The installer with Edge TTS offers it as an optional plugin, selected by default. The [Edge TTS releases](https://github.com/Tor-del/APEX-ChatD-Plugin-EdgeTTS/releases/latest) also provide a separately installable ZIP. Double-click a profile or select **Edit** to open its settings. Use the checkbox on the left to enable a voice for chat. Use the die icon on the right to include it in random selection and automatic voice assignments. The **Enable** or **Disable** and **Random** or **Not random** buttons below the list perform the same actions for the selected voice. A voice excluded from random selection can still be assigned manually and used through an existing assignment. If the random pool is empty, only messages with an active voice assignment are read.
 
 For **ElevenLabs**, select **Add** on the **Voices** tab and choose **ElevenLabs**. Enter an API key with text-to-speech and voice read permissions, then select **Load account voices** and choose a voice, or enter a Voice ID manually. Voice read permission is unnecessary for manual entry. The default model is `eleven_multilingual_v2`; you can select another model or enter its ID. Select **Listen**, then save the profile. Synthesis, including samples, uses your ElevenLabs account quota. The key is protected with Windows DPAPI. Speed ranges from −30% to +20%; the app applies audio effects after synthesis.
 
@@ -63,7 +63,7 @@ In **Voices**, turn on **Assign a voice to each user** to see the list of Twitch
 
 Set speed, an audio preset, pitch, and formants on each profile. Volume and the output device apply to all profiles. URLs are excluded from spoken messages, and messages starting with `!` are skipped by default. **Controls** lets you assign global shortcuts for pause or resume, skip, and clear queue. Use **Test message** on the Twitch tab to exercise the chat and speech pipeline without connecting a channel.
 
-Speech removes decorative symbols and Unicode emoji. Messages with no letters or numbers left, such as `[] !!!`, are skipped. Enable **Try to read each message for up to 1 minute** to retry failed messages. When the minute expires, the queue moves on. Audio that has already started can finish playing.
+Speech removes decorative symbols and Unicode emoji. Messages with no letters or numbers left, such as `[] !!!`, are skipped. If synthesis fails, the queue tries another eligible voice and skips the message when its attempts are exhausted. Each synthesis attempt has an eight-second limit, and a failed voice is temporarily set aside. Enable **Allow an extra attempt to read a message** for one additional attempt. Once audio starts, it can finish playing.
 
 ## Interface language
 

@@ -86,7 +86,7 @@ public partial class MainWindow : Window
         speech = new SpeechQueue(id => plugins?.Providers.GetValueOrDefault(id), value =>
         {
             SpeechStatus.Text = value;
-            PauseQueueButton.IsEnabled = settings.Speech && settings.SpeechVoices.Any(speech!.CanUseVoice);
+            PauseQueueButton.IsEnabled = speech!.IsEnabled;
             PauseQueueIcon.Text = speech!.Paused ? "\uE768" : "\uE769";
             PauseQueueLabel.Text = speech.Paused ? Ui.T("Продолжить") : Ui.T("Пауза");
             trayQueue.Text = Ui.F("В очереди: {0}", speech!.Count) + (speech.Paused ? Ui.T(" · Пауза") : "");
