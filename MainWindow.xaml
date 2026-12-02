@@ -4,6 +4,29 @@
         xmlns:local="clr-namespace:TwitchChatAgent" Title="APEX ChatD" Icon="Assets/APEXChatd.ico" Width="960" Height="879.75" MinWidth="850" MinHeight="620"
         Background="{DynamicResource FluentBackdrop}" Foreground="{DynamicResource FluentText}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" WindowStartupLocation="CenterScreen">
   <Window.Resources>
+  <Style x:Key="RandomVoiceButton" TargetType="ToggleButton">
+    <Setter Property="Width" Value="34"/>
+    <Setter Property="Height" Value="30"/>
+    <Setter Property="Foreground" Value="{DynamicResource FluentSecondary}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Surface" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource FluentSurfaceHover}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Surface" Property="Background" Value="{DynamicResource FluentAccent}"/>
+              <Setter Property="Foreground" Value="{DynamicResource FluentAccentText}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource FluentText}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="SettingsSection" TargetType="Border">
     <Setter Property="BorderBrush" Value="{DynamicResource FluentPanelStroke}"/>
     <Setter Property="BorderThickness" Value="1"/>
@@ -238,7 +261,7 @@
                          Margin="0,6,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             <CheckBox x:Name="SkipSpeechEmotes" Content="{local:Ui SkipSpeechEmotes}" Margin="0,0,0,12"/>
-            <CheckBox x:Name="RetrySpeech" Content="{local:Ui RetryFailedMessagesForOneMinute}" Margin="0,0,0,12"/>
+            <CheckBox x:Name="RetrySpeech" Content="{local:Ui RetryFailedSpeech}" Margin="0,0,0,12"/>
             <Border Style="{StaticResource SettingsSection}" Padding="14,12" Margin="0,0,0,8"
                     Background="{DynamicResource FluentBackdrop}">
               <StackPanel>
@@ -302,14 +325,26 @@
           <StackPanel Margin="28,24">
             <ListBox x:Name="VoiceProfilesList" MinHeight="40" MaxHeight="180"
                      SelectionChanged="VoiceProfileSelected" MouseDoubleClick="VoiceProfileDoubleClicked"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      AutomationProperties.Name="{local:Ui AvailableSpeechVoices}">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                </Style>
+              </ListBox.ItemContainerStyle>
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <StackPanel Orientation="Horizontal">
-                    <CheckBox IsChecked="{Binding Profile.Enabled, Mode=OneWay}" Click="VoiceProfileToggled"
-                              AutomationProperties.Name="{Binding Label}" Width="28"/>
-                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
-                  </StackPanel>
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Profile.Enabled, Mode=OneWay}" Click="VoiceProfileToggled"
+                              AutomationProperties.Name="{Binding Label}" Width="28" VerticalAlignment="Center"/>
+                    <ToggleButton DockPanel.Dock="Right" Style="{StaticResource RandomVoiceButton}" Margin="12,0,0,0"
+                                  IsChecked="{Binding Profile.IncludeInRandomSelection, Mode=OneWay}"
+                                  IsEnabled="{Binding Profile.Enabled}" Click="VoiceRandomSelectionToggled"
+                                  ToolTip="{local:Ui SpeechVoiceIncludeInRandom}" AutomationProperties.Name="{local:Ui SpeechVoiceIncludeInRandom}">
+                      <TextBlock Text="&#x2684;" FontFamily="Segoe UI Symbol" FontSize="20"/>
+                    </ToggleButton>
+                    <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  </DockPanel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
@@ -319,7 +354,11 @@
               <Button x:Name="EditVoiceProfileButton" Content="{local:Ui EditSpeechVoice}" Click="EditVoiceProfileClicked"
                       IsEnabled="False" Margin="0,0,8,4"/>
               <Button x:Name="RemoveVoiceProfile" Content="{local:Ui Delete}" Click="RemoveVoiceProfileClicked"
-                      IsEnabled="False" Margin="0,0,0,4"/>
+                      IsEnabled="False" Margin="0,0,8,4"/>
+              <Button x:Name="ToggleVoiceProfileButton" Content="{local:Ui EnableSpeechVoice}" Click="ToggleSelectedVoiceProfileClicked"
+                      IsEnabled="False" Margin="0,0,8,4"/>
+              <Button x:Name="ToggleRandomVoiceButton" Content="{local:Ui SpeechVoiceNotRandom}" Click="ToggleSelectedRandomVoiceClicked"
+                      ToolTip="{local:Ui SpeechVoiceIncludeInRandom}" IsEnabled="False" Margin="0,0,0,4"/>
             </WrapPanel>
             <CheckBox x:Name="PinSpeechVoice" Content="{local:Ui PinSpeechVoice}" Margin="0,16,0,0"/>
             <Border x:Name="VoiceAssignmentsPanel" Style="{StaticResource SettingsSection}"
