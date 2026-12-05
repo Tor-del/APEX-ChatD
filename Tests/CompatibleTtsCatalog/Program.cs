@@ -3,6 +3,7 @@ using System.Text.Json;
 using ScreenReader.Speech;
 using TwitchChatAgent;
 
+SpeechText.UseEnglish = true;
 const string Endpoint = "https://tts.example/proxy/v1/audio/speech?api-version=test";
 var calls = new List<string>();
 using (var http = new HttpClient(new Handler((request, ct) =>
@@ -117,6 +118,48 @@ foreach (var (language, expected) in new (string, string?)[]
 }
 
 Console.WriteLine("Compatible TTS speech request checks passed: language presets, manual values and omission.");
+
+const string HubEndpoint = "http://127.0.0.1:8890/v1/audio/speech";
+const string RyanVoice = "studio-00000000000000000000000000000001";
+const string HubSample = "Привет! Это проверка голоса Qwen Ryan через локальный Hub.";
+byte[] pcm = [0x00, 0x00, 0xFF, 0x7F];
+using (var http = new HttpClient(new Handler(async (request, ct) =>
+{
+    using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+    var json = body.RootElement;
+    Check(request.Method == HttpMethod.Post && request.RequestUri?.AbsoluteUri == HubEndpoint &&
+        request.Headers.Authorization?.ToString() == "Bearer test-key", "Local Hub URL and authentication");
+    Check(json.EnumerateObject().Count() == 5 && json.GetProperty("model").GetString() == "qwen3-tts" &&
+        json.GetProperty("input").GetString() == HubSample && json.GetProperty("voice").GetString() == RyanVoice &&
+        json.GetProperty("language").GetString() == "ru" && json.GetProperty("response_format").GetString() == "pcm",
+        "Local Hub PCM request matches the PowerShell request");
+    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(pcm) };
+})))
+{
+    using var client = new OpenAiSpeechClient(new(HubEndpoint, "qwen3-tts", "test-key", SpeechAudioFormat.Pcm), http);
+    using var audio = new MemoryStream();
+    await foreach (var chunk in client.StreamAsync(new(HubSample, RyanVoice, "ru", 0), default))
+        audio.Write(chunk);
+    Check(client.AudioFormat == SpeechAudioFormat.Pcm && audio.ToArray().SequenceEqual(pcm), "PCM response bytes");
+}
+
+foreach (var silence in new[] { false, true })
+{
+    using var http = new HttpClient(new Handler((request, ct) =>
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(silence ? pcm : [0]) };
+        if (silence) response.Headers.Add("X-PCM-Source", "silence");
+        return Task.FromResult(response);
+    }));
+    using var client = new OpenAiSpeechClient(new(HubEndpoint, "qwen3-tts", "", SpeechAudioFormat.Pcm), http);
+    var error = await Throws<InvalidDataException>(async () =>
+    {
+        await foreach (var _ in client.StreamAsync(new(HubSample, RyanVoice, "ru", 0), default)) { }
+    });
+    Check(error.Message.Contains(silence ? "silence" : "PCM sample", StringComparison.Ordinal), "Invalid PCM response");
+}
+
+Console.WriteLine("Compatible TTS PCM checks passed: Hub request, response bytes, fallback silence and incomplete samples.");
 
 const string AdditionalParameters = """
     {

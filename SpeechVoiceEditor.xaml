@@ -83,9 +83,10 @@
         <ComboBox x:Name="TtsLanguage" IsEditable="True" DisplayMemberPath="Name" TextSearch.TextPath="Code"
                   AutomationProperties.Name="{local:Ui TtsLanguage}"/>
         <TextBlock Text="{local:Ui TtsFormat}" Margin="0,10,0,4"/>
-        <ComboBox x:Name="TtsFormat">
+        <ComboBox x:Name="TtsFormat" AutomationProperties.Name="{local:Ui TtsFormat}">
           <ComboBoxItem Content="MP3"/>
           <ComboBoxItem Content="WAV"/>
+          <ComboBoxItem Content="PCM"/>
         </ComboBox>
         <CheckBox x:Name="TtsAdditionalParametersEnabled" Content="{local:Ui TtsAdditionalParametersEnabled}" Margin="0,10,0,0"/>
         <StackPanel Visibility="{Binding IsChecked, ElementName=TtsAdditionalParametersEnabled, Converter={StaticResource BooleanToVisibility}}">

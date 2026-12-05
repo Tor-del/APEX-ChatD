@@ -331,7 +331,13 @@ internal sealed class SpeechQueue(Func<string, PluginSpeech?> findProvider, Acti
 
         synthesisCt.ThrowIfCancellationRequested();
         bytes.Position = 0;
-        using WaveStream reader = format == SpeechAudioFormat.Mp3 ? new Mp3FileReader(bytes) : new WaveFileReader(bytes);
+        using WaveStream reader = format switch
+        {
+            SpeechAudioFormat.Mp3 => new Mp3FileReader(bytes),
+            SpeechAudioFormat.Wave => new WaveFileReader(bytes),
+            SpeechAudioFormat.Pcm => new RawSourceWaveStream(bytes, new WaveFormat(24000, 16, 1)),
+            _ => throw new InvalidDataException("Unsupported speech audio format.")
+        };
         var decoded = reader.ToSampleProvider();
         var pitch = profile.Pitch;
         var formant = profile.Formant;

@@ -82,7 +82,7 @@ internal partial class SpeechVoiceEditor : Window
             TtsLanguage.ItemsSource = Qwen3TtsLanguages.Select(code => new VoiceLanguage(code, LanguageName(code)))
                 .OrderBy(item => item.Name).ToArray();
             TtsLanguage.Text = profile.Provider == SpeechProvider.Compatible ? profile.Language ?? "" : "";
-            TtsFormat.SelectedIndex = profile.Format == SpeechAudioFormat.Wave ? 1 : 0;
+            TtsFormat.SelectedIndex = Enum.IsDefined(profile.Format) ? (int)profile.Format : 0;
             TtsAdditionalParametersEnabled.IsChecked = profile.AdditionalParametersEnabled;
             TtsAdditionalParametersJson.Text = profile.AdditionalParametersJson ?? "";
             TtsApiKey.Clear();
@@ -235,7 +235,8 @@ internal partial class SpeechVoiceEditor : Window
                 ProviderOptions = choice.Id is null ? "" : PluginOptions.Text,
                 Endpoint = endpoint, Model = model, VoicesEndpoint = TtsVoicesEndpoint.Text.Trim(),
                 AdditionalParametersEnabled = additionalParametersEnabled, AdditionalParametersJson = additionalParametersJson,
-                Format = provider != SpeechProvider.ElevenLabs && TtsFormat.SelectedIndex == 1 ? SpeechAudioFormat.Wave : SpeechAudioFormat.Mp3,
+                Format = provider != SpeechProvider.ElevenLabs && TtsFormat.SelectedIndex >= 0
+                    ? (SpeechAudioFormat)TtsFormat.SelectedIndex : SpeechAudioFormat.Mp3,
                 ProtectedApiKey = choice.Id is not null ? "" : provider switch
                 {
                     SpeechProvider.Compatible => SpeechVoiceProfile.ProtectApiKey(TtsApiKey.Password),

@@ -86,8 +86,15 @@ public sealed class OpenAiSpeechClient : ISpeechProvider,IDisposable
         parameters.Add("model", options.Model);
         parameters.Add("input", request.Text);
         parameters.Add("voice", request.Voice);
-        parameters.Add("response_format", options.Format == SpeechAudioFormat.Mp3 ? "mp3" : "wav");
-        parameters.Add("speed", 1 + request.RatePercent / 100.0);
+        parameters.Add("response_format", options.Format switch
+        {
+            SpeechAudioFormat.Mp3 => "mp3",
+            SpeechAudioFormat.Wave => "wav",
+            SpeechAudioFormat.Pcm => "pcm",
+            _ => throw new InvalidOperationException()
+        });
+        if (options.Format != SpeechAudioFormat.Pcm || request.RatePercent != 0)
+            parameters.Add("speed", 1 + request.RatePercent / 100.0);
         if (!string.IsNullOrWhiteSpace(request.Language)) parameters.Add("language", request.Language.Trim());
         message.Content = JsonContent.Create(parameters);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -95,6 +102,12 @@ public sealed class OpenAiSpeechClient : ISpeechProvider,IDisposable
         using var response=await http.SendAsync(message,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(SpeechText.Get("tts.http","TTS-сервер вернул HTTP {0}. Проверьте адрес, модель, голос и ключ.","TTS server returned HTTP {0}. Check the URL, model, voice and key.",(int)response.StatusCode),null,response.StatusCode);
+        if (options.Format == SpeechAudioFormat.Pcm &&
+            response.Headers.TryGetValues("X-PCM-Source", out var sources) &&
+            sources.Any(source => string.Equals(source.Trim(), "silence", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException(SpeechText.Get("tts.pcmSilence",
+                "TTS-сервер вернул резервную тишину. Проверьте подключение воркера и готовность голоса.",
+                "The TTS server returned fallback silence. Check the worker connection and voice readiness."));
         string type=response.Content.Headers.ContentType?.MediaType ?? "";
         if (type.Contains("json",StringComparison.OrdinalIgnoreCase) || type.StartsWith("text/",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(SpeechText.Get("tts.textResponse","TTS-сервер вернул текст вместо аудио. Проверьте полный адрес /v1/audio/speech.","TTS server returned text instead of audio. Check the full /v1/audio/speech URL."));
@@ -112,6 +125,10 @@ public sealed class OpenAiSpeechClient : ISpeechProvider,IDisposable
             yield return buffer.AsSpan(0,read).ToArray();
         }
         if (length==0) throw new InvalidDataException(SpeechText.Get("tts.empty","TTS-сервер вернул пустое аудио.","TTS server returned empty audio."));
+        if (options.Format == SpeechAudioFormat.Pcm && length % 2 != 0)
+            throw new InvalidDataException(SpeechText.Get("tts.pcmIncomplete",
+                "TTS-сервер вернул неполный отсчёт 16-битного PCM.",
+                "The TTS server returned an incomplete 16-bit PCM sample."));
     }
     public void Dispose() { if (ownsClient) http.Dispose(); }
 }
