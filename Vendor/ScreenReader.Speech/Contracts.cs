@@ -1,6 +1,6 @@
 namespace ScreenReader.Speech;
 
-public enum SpeechAudioFormat { Mp3, Wave }
+public enum SpeechAudioFormat { Mp3 = 0, Wave = 1, Pcm = 2 }
 public sealed record SpeechVoice(string ShortName,string FriendlyName,string Locale,string Gender)
 {
     public override string ToString()=>FriendlyName;
